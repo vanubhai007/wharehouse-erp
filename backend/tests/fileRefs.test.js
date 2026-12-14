@@ -1,5 +1,5 @@
 const request = require('supertest');
-const { startTestDb, stopTestDb } = require('./testUtils');
+const { startTestDb, stopTestDb } = require('./testUtilsTransactional');
 const { PUBLIC_ID_PATTERN, isApprovedFileRef, isApprovedLogoUrl } = require('../utils/fileRefs');
 
 // Only the cloud name is needed for link validation; no real credentials are
@@ -305,5 +305,70 @@ describe('8. PUT /api/settings (companyLogoUrl)', () => {
     const legacy = await api.put('/api/settings', { companyLogoUrl: 'http://legacy.example.com/logo.png', companyName: 'HR Warehouse Ltd' });
     expect(legacy.status).toBe(200);
     expect(legacy.body.data.companyName).toBe('HR Warehouse Ltd');
+  });
+});
+
+describe('9. Item mainPhoto (Item Photo Management Phase C)', () => {
+  test('POST /api/items accepts an approved image mainPhoto', async () => {
+    const res = await createItem({ mainPhoto: imageRef('items', 'main1') });
+    expect(res.status).toBe(201);
+    expect(res.body.data.mainPhoto.publicId).toBe('hrwarehouse/items/main1');
+    expect(res.body.data.mainPhoto.uploadedBy).toBe(adminId);
+  });
+
+  test('POST /api/items rejects an external URL, a raw/PDF resource, and a cross-folder reference for mainPhoto', async () => {
+    const Item = require('../models/Item');
+    const before = await Item.countDocuments();
+    expectRejected(await createItem({ mainPhoto: JS_REF }));
+    expectRejected(await createItem({ mainPhoto: { url: 'https://evil.com/photo.png', publicId: 'hrwarehouse/items/main1' } }));
+    expectRejected(await createItem({ mainPhoto: pdfRef('items') })); // approved account/folder, but raw - not an image
+    expectRejected(await createItem({ mainPhoto: imageRef('expenses') })); // approved account/image, but wrong folder
+    expectRejected(await createItem({ mainPhoto: 'not-an-object' }));
+    expect(await Item.countDocuments()).toBe(before);
+  });
+
+  // Note: unlike photos/documents (which pre-date Cloudinary and can carry
+  // genuine legacy non-Cloudinary URLs), mainPhoto is a brand-new field -
+  // there is no realistic "legacy" mainPhoto scenario, and the Phase B
+  // image-only model validator would reject a non-Cloudinary URL anyway.
+  // This instead verifies the same "unchanged reference is kept as-is"
+  // behavior using a real approved reference.
+  test('PUT /api/items/:id keeps an unchanged mainPhoto as-is, accepts a new approved one, and rejects a changed/unsafe one', async () => {
+    const Item = require('../models/Item');
+    const created = await createItem({ mainPhoto: imageRef('items', 'main-initial') });
+    const id = created.body.data._id;
+    const loaded = (await api.get(`/api/items/${id}`)).body.data;
+    const current = loaded.mainPhoto;
+    expect(current._id).toBeTruthy();
+
+    // Echoing back the same reference unchanged is kept as-is, no re-approval needed.
+    const kept = await api.put(`/api/items/${id}`, { mainPhoto: current });
+    expect(kept.status).toBe(200);
+    expect(kept.body.data.mainPhoto).toMatchObject({ _id: current._id, url: current.url, publicId: current.publicId });
+
+    // A new approved image replaces it.
+    const replaced = await api.put(`/api/items/${id}`, { mainPhoto: imageRef('items', 'main2') });
+    expect(replaced.status).toBe(200);
+    expect(replaced.body.data.mainPhoto.publicId).toBe('hrwarehouse/items/main2');
+    expect(replaced.body.data.mainPhoto.uploadedBy).toBe(adminId);
+
+    // A changed existing reference, or any new unsafe one, is rejected and nothing is persisted.
+    expectRejected(await api.put(`/api/items/${id}`, { mainPhoto: { ...current, url: 'https://evil.com/x.png' } }));
+    expectRejected(await api.put(`/api/items/${id}`, { mainPhoto: pdfRef('items') }));
+    expectRejected(await api.put(`/api/items/${id}`, { mainPhoto: imageRef('customers') }));
+    expect((await Item.findById(id)).mainPhoto.publicId).toBe('hrwarehouse/items/main2'); // unchanged by the rejected attempts
+  });
+
+  test('mainPhoto can be cleared, and omitting it from the update body leaves it untouched', async () => {
+    const created = await createItem({ mainPhoto: imageRef('items', 'main3') });
+    const id = created.body.data._id;
+
+    const untouched = await api.put(`/api/items/${id}`, { name: 'Renamed, mainPhoto omitted' });
+    expect(untouched.status).toBe(200);
+    expect(untouched.body.data.mainPhoto.publicId).toBe('hrwarehouse/items/main3');
+
+    const cleared = await api.put(`/api/items/${id}`, { mainPhoto: null });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.data.mainPhoto).toBeFalsy();
   });
 });

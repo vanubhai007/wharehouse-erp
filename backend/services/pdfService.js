@@ -1,7 +1,81 @@
 const PDFDocument = require('pdfkit');
+const https = require('https');
 
 function money(n) {
   return `Rs. ${Number(n || 0).toFixed(2)}`;
+}
+
+// ---------------------------------------------------------------------------
+// Phase G: Professional Invoice PDF (A4/A5, black-and-white).
+//
+// Rendered entirely from the Invoice document's OWN stored snapshot
+// (invoice.seller, invoice.companySnapshot, invoice.buyerSnapshot,
+// invoice.termsAndConditions) - never from live Settings - so a later
+// change to company/branding settings never alters a previously issued
+// invoice's PDF. A4 and A5 share this exact same drawing code, scaled by
+// `layout`; they are never two separately maintained layouts.
+// ---------------------------------------------------------------------------
+
+const INVOICE_LAYOUT = {
+  a4: { pageSize: 'A4', margin: 50, title: 15, heading: 9.5, body: 9, small: 7.5, rowHeight: 18, logoBox: 64, lineWidth: 0.75 },
+  a5: { pageSize: 'A5', margin: 26, title: 12, heading: 8, body: 7.5, small: 6.5, rowHeight: 14, logoBox: 42, lineWidth: 0.6 },
+};
+
+const MAX_INVOICE_IMAGE_BYTES = 5 * 1024 * 1024;
+const IMAGE_FETCH_TIMEOUT_MS = 5000;
+
+// Fetches an image already stored on the invoice/company snapshot so it can
+// be embedded (PDFKit embeds buffers, not remote URLs). Only ever called
+// with a URL that already passed fileRefs.isApprovedLogoUrl at save time -
+// re-checked here too (defense in depth, per "do not trust arbitrary
+// external image URLs"), since this is a server-side fetch of a DB-stored
+// value. Any failure (network error, timeout, deleted asset, oversized or
+// unsupported response) resolves to null, never throws - a missing or
+// broken image must never break the rest of the invoice PDF.
+function fetchInvoiceImage(url) {
+  return new Promise((resolve) => {
+    if (typeof url !== 'string' || !url.startsWith('https://res.cloudinary.com/')) return resolve(null);
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
+    const req = https.get(url, { timeout: IMAGE_FETCH_TIMEOUT_MS }, (response) => {
+      if (response.statusCode !== 200) {
+        response.resume();
+        return finish(null);
+      }
+      const chunks = [];
+      let total = 0;
+      response.on('data', (chunk) => {
+        total += chunk.length;
+        if (total > MAX_INVOICE_IMAGE_BYTES) {
+          req.destroy();
+          finish(null);
+          return;
+        }
+        chunks.push(chunk);
+      });
+      response.on('end', () => finish(Buffer.concat(chunks)));
+      response.on('error', () => finish(null));
+    });
+    req.on('timeout', () => { req.destroy(); finish(null); });
+    req.on('error', () => finish(null));
+  });
+}
+
+// Draws an embedded image, silently skipping it if PDFKit can't decode the
+// buffer (e.g. a WebP/GIF logo - PDFKit only decodes JPEG/PNG) rather than
+// failing the whole invoice PDF over one optional image.
+function tryDrawImage(doc, buffer, x, y, opts) {
+  if (!buffer) return false;
+  try {
+    doc.image(buffer, x, y, opts);
+    return true;
+  } catch (err) {
+    return false;
+  }
 }
 
 function drawHeader(doc, settings, title) {
@@ -30,96 +104,246 @@ function streamPdf(res, filename) {
   return doc;
 }
 
-function drawTable(doc, startY, columns, rows) {
-  let y = startY;
-  doc.fontSize(9).font('Helvetica-Bold');
-  let x = 50;
-  columns.forEach((col) => {
-    doc.text(col.label, x, y, { width: col.width, align: col.align || 'left' });
-    x += col.width;
-  });
-  y += 16;
-  doc.moveTo(50, y).lineTo(545, y).strokeColor('#cccccc').stroke();
-  y += 6;
-  doc.font('Helvetica');
+// invoice must already be populated the same way downloadPdf does today
+// (item, buyer) - neither is read here directly; everything rendered comes
+// from invoice.seller / invoice.companySnapshot / invoice.buyerSnapshot /
+// invoice.termsAndConditions, which is precisely what keeps this immune to
+// later Settings changes. `invoice.salesAgent` and any AgentCommission
+// data are never read by this function, so they can never appear here.
+async function generateInvoicePdf(res, invoice, { format = 'a4' } = {}) {
+  const layout = INVOICE_LAYOUT[format] || INVOICE_LAYOUT.a4;
+  const snapshot = invoice.companySnapshot || {};
+  const seller = invoice.seller || {};
+  const bank = snapshot.bankDetails || {};
+  const hasBankDetails = Boolean(bank.accountName || bank.accountNumber || bank.ifsc || bank.bankName || bank.branch);
 
-  rows.forEach((row) => {
-    x = 50;
-    columns.forEach((col) => {
-      doc.text(String(row[col.key] ?? ''), x, y, { width: col.width, align: col.align || 'left' });
-      x += col.width;
-    });
-    y += 18;
-  });
-  return y;
-}
+  const [logoBuffer, qrBuffer, signatureBuffer] = await Promise.all([
+    fetchInvoiceImage(snapshot.logoUrl),
+    fetchInvoiceImage(snapshot.upiQrUrl),
+    fetchInvoiceImage(snapshot.authorizedSignatureUrl),
+  ]);
 
-function generateInvoicePdf(res, invoice, settings) {
-  const doc = streamPdf(res, `${invoice.invoiceNumber}.pdf`);
-  drawHeader(doc, settings, invoice.type === 'Quotation' ? 'QUOTATION' : 'TAX INVOICE');
+  const doc = new PDFDocument({ size: layout.pageSize, margin: layout.margin });
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `inline; filename="${invoice.invoiceNumber}.pdf"`);
+  doc.pipe(res);
 
-  doc.fontSize(10);
-  doc.text(`${invoice.type} No: ${invoice.invoiceNumber}`, 50, 145);
-  doc.text(`Date: ${new Date(invoice.invoiceDate).toLocaleDateString()}`, 50, 160);
-  if (invoice.dueDate) doc.text(`Due: ${new Date(invoice.dueDate).toLocaleDateString()}`, 50, 175);
+  const margin = layout.margin;
+  const contentWidth = doc.page.width - 2 * margin;
+  const bottomLimit = doc.page.height - margin - layout.small * 3;
+  let y = margin;
 
-  doc.font('Helvetica-Bold').text('Bill To:', 320, 145);
-  doc.font('Helvetica');
-  doc.text(invoice.buyerSnapshot?.name || '', 320, 160);
-  if (invoice.buyerSnapshot?.address) doc.text(invoice.buyerSnapshot.address, 320, 174, { width: 225 });
-  if (invoice.buyerSnapshot?.gstin) doc.text(`GSTIN: ${invoice.buyerSnapshot.gstin}`, 320, 206);
-  if (invoice.buyerSnapshot?.phone) doc.text(`Phone: ${invoice.buyerSnapshot.phone}`, 320, 220);
-
-  let y = drawTable(
-    doc,
-    245,
-    [
-      { key: 'description', label: 'Description', width: 160 },
-      { key: 'quantity', label: 'Qty', width: 40, align: 'right' },
-      { key: 'unitPrice', label: 'Unit Price', width: 80, align: 'right' },
-      { key: 'discount', label: 'Discount', width: 70, align: 'right' },
-      { key: 'gstPercent', label: 'GST %', width: 50, align: 'right' },
-      { key: 'lineTotal', label: 'Total', width: 95, align: 'right' },
-    ],
-    invoice.lineItems.map((li) => ({
-      description: `${li.description}${li.sku ? ` (${li.sku})` : ''}`,
-      quantity: li.quantity,
-      unitPrice: money(li.unitPrice),
-      discount: money(li.discount),
-      gstPercent: `${li.gstPercent}%`,
-      lineTotal: money(li.lineTotal),
-    }))
-  );
-
-  y += 10;
-  doc.moveTo(350, y).lineTo(545, y).strokeColor('#cccccc').stroke();
-  y += 10;
-  const totalsRow = (label, value, bold) => {
-    doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(10);
-    doc.text(label, 350, y, { width: 100 });
-    doc.text(value, 450, y, { width: 95, align: 'right' });
-    y += 16;
+  const ensureSpace = (height) => {
+    if (y + height > bottomLimit) {
+      doc.addPage();
+      y = margin;
+    }
   };
+  const rule = (yPos) => {
+    doc.moveTo(margin, yPos).lineTo(margin + contentWidth, yPos).lineWidth(layout.lineWidth).strokeColor('#000000').stroke();
+  };
+
+  // --- Header: logo + company block (left), title + invoice meta (right) ---
+  const hasLogo = tryDrawImage(doc, logoBuffer, margin, y, { fit: [layout.logoBox, layout.logoBox] });
+  const textX = margin + (hasLogo ? layout.logoBox + 10 : 0);
+  const textWidth = contentWidth * 0.55 - (hasLogo ? layout.logoBox + 10 : 0);
+  let leftY = y;
+  doc.font('Helvetica-Bold').fontSize(layout.title).fillColor('#000000').text(seller.name || 'HR Warehouse', textX, leftY, { width: textWidth });
+  leftY += layout.title + 4;
+  doc.font('Helvetica').fontSize(layout.small).fillColor('#333333');
+  [
+    seller.address,
+    seller.gstin && `GSTIN: ${seller.gstin}`,
+    snapshot.pan && `PAN: ${snapshot.pan}`,
+    seller.phone && `Phone: ${seller.phone}`,
+    seller.email && `Email: ${seller.email}`,
+  ]
+    .filter(Boolean)
+    .forEach((line) => {
+      doc.text(line, textX, leftY, { width: textWidth });
+      leftY += layout.small + 4;
+    });
+
+  const rightX = margin + contentWidth * 0.58;
+  const rightWidth = contentWidth * 0.42;
+  let rightY = y;
+  doc.font('Helvetica-Bold').fontSize(layout.title).fillColor('#000000')
+    .text(invoice.type === 'Quotation' ? 'QUOTATION' : 'TAX INVOICE', rightX, rightY, { width: rightWidth, align: 'right' });
+  rightY += layout.title + 6;
+  doc.font('Helvetica').fontSize(layout.body).fillColor('#000000');
+  doc.text(`${invoice.type} No: ${invoice.invoiceNumber}`, rightX, rightY, { width: rightWidth, align: 'right' });
+  rightY += layout.body + 4;
+  doc.text(`Date: ${new Date(invoice.invoiceDate).toLocaleDateString()}`, rightX, rightY, { width: rightWidth, align: 'right' });
+  rightY += layout.body + 4;
+  if (invoice.dueDate) {
+    doc.text(`Due: ${new Date(invoice.dueDate).toLocaleDateString()}`, rightX, rightY, { width: rightWidth, align: 'right' });
+    rightY += layout.body + 4;
+  }
+
+  y = Math.max(leftY, rightY, y + (hasLogo ? layout.logoBox : 0)) + 6;
+  rule(y);
+  y += 10;
+
+  // --- Bill To ---
+  doc.font('Helvetica-Bold').fontSize(layout.heading).fillColor('#000000').text('Bill To:', margin, y);
+  y += layout.heading + 4;
+  doc.font('Helvetica').fontSize(layout.body);
+  [
+    invoice.buyerSnapshot?.name,
+    invoice.buyerSnapshot?.address,
+    invoice.buyerSnapshot?.gstin && `GSTIN: ${invoice.buyerSnapshot.gstin}`,
+    invoice.buyerSnapshot?.phone && `Phone: ${invoice.buyerSnapshot.phone}`,
+  ]
+    .filter(Boolean)
+    .forEach((line) => {
+      doc.text(line, margin, y, { width: contentWidth * 0.6 });
+      y += layout.body + 4;
+    });
+  y += 8;
+
+  // --- Line items table ---
+  // Phase 8 (Part A): HSN/SAC is shown only when at least one line on this
+  // invoice actually has it saved (legacy single-owner invoices never
+  // capture it today, so this column is simply absent for them - no
+  // invented value is ever shown). A Combined Invoice's own lines each
+  // carry their own Owner's Item's hsnCode independently, so one line
+  // showing it and another on the same invoice showing '-' is expected,
+  // never an error.
+  const hasAnyHsn = (invoice.lineItems || []).some((li) => li.hsnCode);
+  const columns = [
+    { key: 'description', label: 'Description', weight: hasAnyHsn ? 0.26 : 0.32, align: 'left' },
+    ...(hasAnyHsn ? [{ key: 'hsnCode', label: 'HSN/SAC', weight: 0.08, align: 'left' }] : []),
+    { key: 'quantity', label: 'Qty', weight: 0.08, align: 'right' },
+    { key: 'unitPrice', label: 'Unit Price', weight: 0.16, align: 'right' },
+    { key: 'discount', label: 'Discount', weight: 0.14, align: 'right' },
+    { key: 'gstPercent', label: 'GST %', weight: hasAnyHsn ? 0.08 : 0.1, align: 'right' },
+    { key: 'lineTotal', label: 'Total', weight: 0.2, align: 'right' },
+  ];
+  const widths = columns.map((c) => c.weight * contentWidth);
+  const colX = [];
+  {
+    let x = margin;
+    columns.forEach((c, i) => {
+      colX.push(x);
+      x += widths[i];
+    });
+  }
+  const rowH = layout.rowHeight;
+
+  ensureSpace(rowH * 2);
+  doc.font('Helvetica-Bold').fontSize(layout.body).fillColor('#000000');
+  doc.rect(margin, y, contentWidth, rowH).lineWidth(layout.lineWidth).strokeColor('#000000').stroke();
+  columns.forEach((c, i) => doc.text(c.label, colX[i] + 4, y + (rowH - layout.body) / 2, { width: widths[i] - 8, align: c.align }));
+  y += rowH;
+
+  const cellValue = (li, key) => {
+    if (key === 'description') return `${li.description}${li.sku ? ` (${li.sku})` : ''}`;
+    if (key === 'hsnCode') return li.hsnCode || '-';
+    if (key === 'quantity') return String(li.quantity);
+    if (key === 'unitPrice') return money(li.unitPrice);
+    if (key === 'discount') return money(li.discount);
+    if (key === 'gstPercent') return `${li.gstPercent}%`;
+    return money(li.lineTotal);
+  };
+
+  doc.font('Helvetica').fontSize(layout.body);
+  (invoice.lineItems || []).forEach((li) => {
+    ensureSpace(rowH);
+    doc.rect(margin, y, contentWidth, rowH).lineWidth(layout.lineWidth).strokeColor('#000000').stroke();
+    columns.forEach((c, i) => doc.text(cellValue(li, c.key), colX[i] + 4, y + (rowH - layout.body) / 2, { width: widths[i] - 8, align: c.align }));
+    y += rowH;
+  });
+  y += 12;
+
+  // --- Totals ---
+  const totalsX = margin + contentWidth * 0.55;
+  const totalsLabelWidth = contentWidth * 0.25;
+  const totalsValueWidth = contentWidth * 0.2;
+  const totalsValueX = totalsX + totalsLabelWidth;
+  const totalsRow = (label, value, bold) => {
+    doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(layout.body).fillColor('#000000');
+    doc.text(label, totalsX, y, { width: totalsLabelWidth });
+    doc.text(value, totalsValueX, y, { width: totalsValueWidth, align: 'right' });
+    y += layout.body + 6;
+  };
+  ensureSpace(layout.body * 8 + 50);
   totalsRow('Subtotal', money(invoice.subtotal));
   totalsRow('Discount', money(invoice.discountTotal));
   totalsRow('Taxable Amount', money(invoice.taxableAmount));
   totalsRow('GST', money(invoice.gstAmount));
+  rule(y);
+  y += 4;
   totalsRow('Grand Total', money(invoice.grandTotal), true);
   totalsRow('Amount Paid', money(invoice.amountPaid));
   totalsRow('Balance Due', money(invoice.grandTotal - invoice.amountPaid), true);
+  y += 4;
 
-  y += 10;
-  doc.font('Helvetica-Bold').fontSize(10).text(`Payment Status: ${invoice.paymentStatus}`, 50, y);
+  doc.font('Helvetica-Bold').fontSize(layout.body).fillColor('#000000').text(`Payment Status: ${invoice.paymentStatus}`, margin, y);
+  y += layout.body + 16;
 
-  y += 30;
-  doc.font('Helvetica-Bold').text('Terms & Conditions:', 50, y);
-  doc.font('Helvetica').fontSize(9).text(invoice.termsAndConditions || 'Goods once sold are not returnable. Payment due within the agreed terms.', 50, y + 14, { width: 495 });
+  // --- Bank details + UPI QR (only when the issuing company had them set) ---
+  if (hasBankDetails || qrBuffer) {
+    ensureSpace(layout.logoBox + 24);
+    const bankTextWidth = contentWidth * 0.6;
+    let by = y;
+    if (hasBankDetails) {
+      doc.font('Helvetica-Bold').fontSize(layout.heading).fillColor('#000000').text('Bank Details:', margin, by);
+      by += layout.heading + 4;
+      doc.font('Helvetica').fontSize(layout.small);
+      [
+        bank.accountName && `Account Name: ${bank.accountName}`,
+        bank.accountNumber && `Account No: ${bank.accountNumber}`,
+        bank.ifsc && `IFSC: ${bank.ifsc}`,
+        bank.bankName && `Bank: ${bank.bankName}`,
+        bank.branch && `Branch: ${bank.branch}`,
+      ]
+        .filter(Boolean)
+        .forEach((line) => {
+          doc.text(line, margin, by, { width: bankTextWidth });
+          by += layout.small + 3;
+        });
+    }
+    if (qrBuffer) {
+      const qrSize = layout.logoBox + 10;
+      const qrX = margin + contentWidth - qrSize;
+      if (tryDrawImage(doc, qrBuffer, qrX, y, { fit: [qrSize, qrSize] })) {
+        doc.font('Helvetica').fontSize(layout.small).text('Scan to pay (UPI)', qrX - 10, y + qrSize + 2, { width: qrSize + 20, align: 'center' });
+        by = Math.max(by, y + qrSize + layout.small + 6);
+      }
+    }
+    y = by + 8;
+  }
 
-  y += 70;
-  doc.fontSize(9).text('Authorized Signatory', 400, y + 40, { width: 145, align: 'center' });
-  doc.moveTo(400, y + 38).lineTo(545, y + 38).strokeColor('#000000').stroke();
+  // --- Terms & Conditions ---
+  ensureSpace(layout.small * 6);
+  doc.font('Helvetica-Bold').fontSize(layout.heading).fillColor('#000000').text('Terms & Conditions:', margin, y);
+  y += layout.heading + 4;
+  doc.font('Helvetica').fontSize(layout.small).text(
+    invoice.termsAndConditions || 'Goods once sold are not returnable. Payment due within the agreed terms.',
+    margin,
+    y,
+    { width: contentWidth }
+  );
+  y += layout.small * 3 + 16;
 
-  drawFooter(doc, `${settings.companyName} | This is a system-generated document.`);
+  // --- Authorized signature ---
+  ensureSpace(layout.logoBox + 20);
+  const sigWidth = contentWidth * 0.32;
+  const sigX = margin + contentWidth - sigWidth;
+  if (signatureBuffer && tryDrawImage(doc, signatureBuffer, sigX + (sigWidth - layout.logoBox) / 2, y, { fit: [layout.logoBox, layout.logoBox * 0.6] })) {
+    y += layout.logoBox * 0.6 + 4;
+  } else {
+    y += 30;
+  }
+  rule(y);
+  y += 4;
+  doc.font('Helvetica').fontSize(layout.small).fillColor('#000000').text('Authorized Signatory', sigX, y, { width: sigWidth, align: 'center' });
+
+  // --- Footer ---
+  const footerY = doc.page.height - margin - layout.small - 2;
+  doc.font('Helvetica').fontSize(layout.small).fillColor('#555555')
+    .text(snapshot.footerText || `${seller.name || 'HR Warehouse'} | This is a system-generated document.`, margin, footerY, { width: contentWidth, align: 'center' });
+
   doc.end();
 }
 

@@ -7,7 +7,8 @@ import './Auth.css';
 export default function Login() {
   const { login } = useAuth();
   const navigate = useNavigate();
-  const [form, setForm] = useState({ email: '', password: '' });
+  const [mode, setMode] = useState('staff'); // 'staff' (email) or 'agent' (Agent ID)
+  const [form, setForm] = useState({ email: '', agentId: '', password: '' });
   const [error, setError] = useState('');
   const [needsVerification, setNeedsVerification] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -18,7 +19,7 @@ export default function Login() {
     setNeedsVerification(false);
     setLoading(true);
     try {
-      await login(form.email, form.password);
+      await login(mode === 'agent' ? { agentId: form.agentId, password: form.password } : { email: form.email, password: form.password });
       navigate('/');
     } catch (err) {
       setError(apiErrorMessage(err));
@@ -40,19 +41,42 @@ export default function Login() {
             <Link to={`/verify-email?email=${encodeURIComponent(form.email.trim().toLowerCase())}`}>Enter your verification code</Link>
           </p>
         )}
+        <div className="tabs" style={{ marginBottom: 14 }}>
+          <button type="button" className={`btn btn-sm ${mode === 'staff' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setMode('staff')}>
+            Staff Login
+          </button>
+          <button type="button" className={`btn btn-sm ${mode === 'agent' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setMode('agent')} style={{ marginLeft: 8 }}>
+            Sales Agent Login
+          </button>
+        </div>
         <form onSubmit={handleSubmit}>
-          <div className="form-field">
-            <label>
-              Email <span className="required">*</span>
-            </label>
-            <input
-              type="email"
-              required
-              value={form.email}
-              onChange={(e) => setForm({ ...form, email: e.target.value })}
-              placeholder="you@hrwarehouse.com"
-            />
-          </div>
+          {mode === 'staff' ? (
+            <div className="form-field">
+              <label>
+                Email <span className="required">*</span>
+              </label>
+              <input
+                type="email"
+                required
+                value={form.email}
+                onChange={(e) => setForm({ ...form, email: e.target.value })}
+                placeholder="you@hrwarehouse.com"
+              />
+            </div>
+          ) : (
+            <div className="form-field">
+              <label>
+                Agent ID <span className="required">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                value={form.agentId}
+                onChange={(e) => setForm({ ...form, agentId: e.target.value })}
+                placeholder="AGT-00001"
+              />
+            </div>
+          )}
           <div className="form-field">
             <label>
               Password <span className="required">*</span>

@@ -11,6 +11,20 @@ const buyerSchema = new mongoose.Schema(
     gstin: { type: String },
     notes: { type: String },
     isActive: { type: Boolean, default: true },
+    // Denormalized display cache of this buyer's total advance balance across
+    // all BuyerAdvanceLedgerEntry rows. The ledger entries remain the source
+    // of truth; this field is only for fast reads and is kept in sync inside
+    // the same transaction as every ledger write.
+    advanceBalance: { type: Number, default: 0 },
+    // Phase D-1A: independent of isActive (same reasoning as Customer.js) -
+    // isActive is untouched by Archive/Restore.
+    isArchived: { type: Boolean, default: false },
+    archivedAt: { type: Date },
+    archivedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    archiveReason: { type: String },
+    restoredAt: { type: Date },
+    restoredBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    restoreReason: { type: String },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true }

@@ -9,6 +9,13 @@ const auditLogSchema = new mongoose.Schema(
     action: { type: String, required: true }, // e.g. "CREATE", "STATUS_CHANGE", "APPROVE", "PAYMENT"
     performedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     performedByName: { type: String },
+    // Phase D-1A: historical snapshot of the actor's role AT THE TIME of
+    // the action - written once, here, and never re-derived later by
+    // populating the current User document (a user's role can change after
+    // the fact; this field must not). Optional/absent on every row created
+    // before this field existed - never backfilled, per the append-only
+    // audit-log guarantee stated above.
+    performedByRole: { type: String },
     fromValue: { type: mongoose.Schema.Types.Mixed },
     toValue: { type: mongoose.Schema.Types.Mixed },
     remarks: { type: String },

@@ -1,5 +1,8 @@
 const request = require('supertest');
-const { startTestDb, stopTestDb } = require('./testUtils');
+// Phase H: now also creates a Sales Agent in beforeAll (POST
+// /api/sales-agents uses a transaction), so this file needs the
+// replica-set-backed harness, not the plain standalone one.
+const { startTestDb, stopTestDb } = require('./testUtilsTransactional');
 const { resetRateLimits } = require('../middleware/rateLimit');
 const { ROLES, ALL_ROLES } = require('../config/constants');
 
@@ -51,7 +54,7 @@ beforeAll(async () => {
   const adminLogin = await request(app).post('/api/auth/login').send({ email: 'admin@reports.com', password: 'AdminPass123' });
   tokens[ROLES.ADMIN] = adminLogin.body.data.token;
 
-  for (const role of ALL_ROLES.filter((r) => r !== ROLES.ADMIN)) {
+  for (const role of ALL_ROLES.filter((r) => r !== ROLES.ADMIN && r !== ROLES.SALES_AGENT)) {
     const email = `${role.replace(/[^a-z]/gi, '').toLowerCase()}@reports.com`;
     await request(app)
       .post('/api/users')
@@ -60,6 +63,17 @@ beforeAll(async () => {
     const login = await request(app).post('/api/auth/login').send({ email, password: 'RolePass123' });
     tokens[role] = login.body.data.token;
   }
+
+  // Phase H: Sales Agent accounts are created exclusively via
+  // /api/sales-agents now (POST /api/users rejects role 'Sales Agent') -
+  // still needed as a genuine, working token so this file's "Sales Agent
+  // is always 403" assertions stay meaningful.
+  const agent = await request(app)
+    .post('/api/sales-agents')
+    .set('Authorization', `Bearer ${tokens[ROLES.ADMIN]}`)
+    .send({ name: 'Sales Agent', email: 'salesagent@reports.com', password: 'RolePass123', commissionPercent: 10 });
+  const agentLogin = await request(app).post('/api/auth/login').send({ agentId: agent.body.data.agentId, password: 'RolePass123' });
+  tokens[ROLES.SALES_AGENT] = agentLogin.body.data.token;
 }, 60000);
 
 afterAll(async () => {
@@ -73,7 +87,11 @@ describe('report access by role', () => {
 
   for (const [path, allowedRoles] of Object.entries(REPORT_ENDPOINTS)) {
     for (const role of ALL_ROLES) {
-      const expected = allowedRoles.includes(role) ? 200 : 403;
+      // Sales Agent is a separate, restricted portal role (added after this
+      // file was written) that can never reach any general ERP endpoint,
+      // including the "every role" operational-tier reports - enforced
+      // centrally in middleware/auth.js, not by REPORT_ACCESS.
+      const expected = role !== ROLES.SALES_AGENT && allowedRoles.includes(role) ? 200 : 403;
       test(`${role} -> GET ${path} is ${expected}`, async () => {
         const res = await request(app).get(path).set('Authorization', `Bearer ${tokens[role]}`);
         expect(res.status).toBe(expected);
@@ -111,7 +129,8 @@ describe('dashboard figures by role', () => {
     const data = await dashboardFor(ROLES.ADMIN);
     for (const key of [...OPERATIONAL_CARDS, 'totalSalesValue', ...COST_CARDS]) expect(data.cards[key]).toBeDefined();
     expect(data.recentActivity.length).toBeGreaterThan(0);
-    expect(data.access).toEqual({ expenses: true, recentActivity: true });
+    expect(data.access).toEqual({ expenses: true, recentActivity: true, stockAvailabilityLeads: true, ownerFinance: true });
+    expect(data.stockAvailabilityLeads).toBeDefined();
   });
 
   test('Warehouse Staff sees only operational figures', async () => {
@@ -120,27 +139,32 @@ describe('dashboard figures by role', () => {
     for (const key of ['totalSalesValue', ...COST_CARDS]) expect(data.cards[key]).toBeUndefined();
     expect(data.charts.expensesByCategory).toEqual([]);
     expect(data.recentActivity).toEqual([]);
-    expect(data.access).toEqual({ expenses: false, recentActivity: false });
+    expect(data.access).toEqual({ expenses: false, recentActivity: false, stockAvailabilityLeads: false, ownerFinance: false });
+    expect(data.stockAvailabilityLeads).toBeUndefined();
   });
 
-  test('Sales/Buyer Manager sees sales value but not cost figures', async () => {
+  test('Sales/Buyer Manager sees sales value, cost figures and the stock availability leads section', async () => {
     const data = await dashboardFor(ROLES.SALES_MANAGER);
     expect(data.cards.totalSalesValue).toBeDefined();
     for (const key of COST_CARDS) expect(data.cards[key]).toBeUndefined();
     expect(data.access.expenses).toBe(false);
+    expect(data.access.stockAvailabilityLeads).toBe(true);
+    expect(data.stockAvailabilityLeads).toBeDefined();
   });
 
-  test('Warehouse Manager sees cost figures but not sales value', async () => {
+  test('Warehouse Manager sees cost figures but not sales value or stock availability leads', async () => {
     const data = await dashboardFor(ROLES.WAREHOUSE_MANAGER);
     for (const key of COST_CARDS) expect(data.cards[key]).toBeDefined();
     expect(data.cards.totalSalesValue).toBeUndefined();
-    expect(data.access).toEqual({ expenses: true, recentActivity: false });
+    expect(data.access).toEqual({ expenses: true, recentActivity: false, stockAvailabilityLeads: false, ownerFinance: false });
+    expect(data.stockAvailabilityLeads).toBeUndefined();
   });
 
-  test('Accounts sees every card except recent activity', async () => {
+  test('Accounts sees every card except recent activity, and sees the stock availability leads section', async () => {
     const data = await dashboardFor(ROLES.ACCOUNTS);
     for (const key of [...OPERATIONAL_CARDS, 'totalSalesValue', ...COST_CARDS]) expect(data.cards[key]).toBeDefined();
     expect(data.recentActivity).toEqual([]);
-    expect(data.access).toEqual({ expenses: true, recentActivity: false });
+    expect(data.access).toEqual({ expenses: true, recentActivity: false, stockAvailabilityLeads: true, ownerFinance: true });
+    expect(data.stockAvailabilityLeads).toBeDefined();
   });
 });

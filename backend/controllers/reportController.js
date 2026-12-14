@@ -211,7 +211,7 @@ const expenseReport = asyncHandler(async (req, res) => {
       ],
       rows: expenses.map((e) => ({
         date: formatDateIST(e.date),
-        item: e.item?.itemId || '-',
+        item: e.item?.itemId || e.itemSnapshot?.itemId || '-',
         category: e.category,
         vendor: e.vendor || '-',
         paymentStatus: e.paymentStatus,

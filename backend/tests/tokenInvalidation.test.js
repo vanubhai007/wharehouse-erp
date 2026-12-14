@@ -1,6 +1,6 @@
 const request = require('supertest');
 const jwt = require('jsonwebtoken');
-const { startTestDb, stopTestDb } = require('./testUtils');
+const { startTestDb, stopTestDb } = require('./testUtilsTransactional');
 const { passwordFingerprint } = require('../utils/passwordFingerprint');
 const { resetRateLimits } = require('../middleware/rateLimit');
 

@@ -15,6 +15,17 @@ const warehouseLocationSchema = new mongoose.Schema(
     ratePerSqFtPerMonth: { type: Number }, // overrides Settings.defaultRatePerSqFtPerMonth when set
     isActive: { type: Boolean, default: true },
     notes: { type: String },
+    // Phase D-1A: independent of isActive, which remains load-bearing for
+    // occupancy-map/list filtering exactly as before (see
+    // warehouseController.listLocations/getOccupancyMap) - Archive/Restore
+    // never reads or writes isActive.
+    isArchived: { type: Boolean, default: false },
+    archivedAt: { type: Date },
+    archivedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    archiveReason: { type: String },
+    restoredAt: { type: Date },
+    restoredBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    restoreReason: { type: String },
   },
   { timestamps: true }
 );

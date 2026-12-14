@@ -1,5 +1,8 @@
 const request = require('supertest');
-const { startTestDb, stopTestDb } = require('./testUtils');
+// Phase H: now also creates a Sales Agent in beforeAll (POST
+// /api/sales-agents uses a transaction), so this file needs the
+// replica-set-backed harness, not the plain standalone one.
+const { startTestDb, stopTestDb } = require('./testUtilsTransactional');
 const { resetRateLimits } = require('../middleware/rateLimit');
 const { parsePdf } = require('./helpers/pdfText');
 const { ROLES, ALL_ROLES } = require('../config/constants');
@@ -47,12 +50,20 @@ beforeAll(async () => {
   app = require('../app');
 
   await request(app).post('/api/auth/register').send({ name: 'Admin', email: 'admin@invpdf.com', password: 'AdminPass123', role: ROLES.ADMIN });
-  for (const role of ALL_ROLES) {
+  for (const role of ALL_ROLES.filter((r) => r !== ROLES.SALES_AGENT)) {
     const email = role === ROLES.ADMIN ? 'admin@invpdf.com' : `${role.replace(/[^a-z]/gi, '').toLowerCase()}@invpdf.com`;
     const password = role === ROLES.ADMIN ? 'AdminPass123' : 'RolePass123';
     if (role !== ROLES.ADMIN) await request(app).post('/api/users').set('Authorization', `Bearer ${tokens[ROLES.ADMIN]}`).send({ name: role, email, password, role });
     tokens[role] = (await request(app).post('/api/auth/login').send({ email, password })).body.data.token;
   }
+
+  // Phase H: Sales Agent accounts are created exclusively via
+  // /api/sales-agents now (POST /api/users rejects role 'Sales Agent').
+  const agent = await request(app)
+    .post('/api/sales-agents')
+    .set('Authorization', `Bearer ${tokens[ROLES.ADMIN]}`)
+    .send({ name: 'Sales Agent', email: 'salesagent@invpdf.com', password: 'RolePass123', commissionPercent: 10 });
+  tokens[ROLES.SALES_AGENT] = (await request(app).post('/api/auth/login').send({ agentId: agent.body.data.agentId, password: 'RolePass123' })).body.data.token;
 
   const Customer = require('../models/Customer');
   const WarehouseLocation = require('../models/WarehouseLocation');
@@ -70,6 +81,41 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await stopTestDb();
+});
+
+// Phase INV-E: GET /api/items/export/pdf previously had no permission check
+// at all (only the rate limiter) - this closes that gap by requiring the
+// same 'view' permission as every other read endpoint on the items module.
+describe('Inventory PDF export permission (Phase INV-E)', () => {
+  test('every non-Sales-Agent role, which has items.view by default, can export the PDF', async () => {
+    for (const role of ALL_ROLES.filter((r) => r !== ROLES.SALES_AGENT)) {
+      const res = await exportPdf({}, role);
+      expect(res.status).toBe(200);
+    }
+  });
+
+  test('a Sales Agent cannot export the items PDF (blocked entirely, same as every other general endpoint)', async () => {
+    const res = await exportPdf({}, ROLES.SALES_AGENT);
+    expect(res.status).toBe(403);
+  });
+
+  test('a role whose items.view permission is explicitly revoked gets 403 from the PDF export too, not just the JSON list', async () => {
+    const current = await request(app).get('/api/permissions').set('Authorization', `Bearer ${tokens[ROLES.ADMIN]}`);
+    const accountsRow = current.body.data.find((r) => r.role === ROLES.ACCOUNTS);
+    const revoked = accountsRow.modules.map((m) => (m.module === 'items' ? { ...m, view: false } : m));
+    const update = await request(app).put('/api/permissions').set('Authorization', `Bearer ${tokens[ROLES.ADMIN]}`).send({ role: ROLES.ACCOUNTS, modules: revoked });
+    expect(update.status).toBe(200);
+
+    try {
+      const list = await listItems({}, ROLES.ACCOUNTS);
+      expect(list.status).toBe(403); // the pre-existing view gate on the JSON list, confirming the revoke took effect
+      const exported = await exportPdf({}, ROLES.ACCOUNTS);
+      expect(exported.status).toBe(403); // the PDF export is now gated identically
+    } finally {
+      // restore, so later tests/files are unaffected
+      await request(app).put('/api/permissions').set('Authorization', `Bearer ${tokens[ROLES.ADMIN]}`).send({ role: ROLES.ACCOUNTS, modules: accountsRow.modules });
+    }
+  });
 });
 
 describe('Inventory PDF export', () => {
@@ -163,11 +209,19 @@ describe('Inventory PDF uses the same filters as the list', () => {
 });
 
 describe('permissions and routes', () => {
-  test.each(ALL_ROLES)('%s can download the inventory PDF (same as viewing the list)', async (role) => {
+  // Sales Agent is a separate, restricted portal role (added after this file
+  // was written) that can never reach /api/items at all - enforced centrally
+  // in middleware/auth.js. Every other role's access is unchanged.
+  test.each(ALL_ROLES.filter((r) => r !== ROLES.SALES_AGENT))('%s can download the inventory PDF (same as viewing the list)', async (role) => {
     expect((await listItems({}, role)).status).toBe(200);
     const res = await exportPdf({}, role);
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toMatch(/^application\/pdf/);
+  });
+
+  test('Sales Agent cannot view or export the inventory list at all', async () => {
+    expect((await listItems({}, ROLES.SALES_AGENT)).status).toBe(403);
+    expect((await exportPdf({}, ROLES.SALES_AGENT)).status).toBe(403);
   });
 
   test('requests without a login are rejected', async () => {

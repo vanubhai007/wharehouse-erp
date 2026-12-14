@@ -87,10 +87,11 @@ const register = asyncHandler(async (req, res) => {
 });
 
 const login = asyncHandler(async (req, res) => {
-  const { email, password } = req.body;
-  const user = await User.findOne({ email: email.toLowerCase() }).select('+password');
+  const { email, agentId, password } = req.body;
+  const lookup = email ? { email: email.toLowerCase() } : { agentId };
+  const user = await User.findOne(lookup).select('+password');
   if (!user || !(await user.comparePassword(password))) {
-    throw ApiError.unauthorized('Invalid email or password');
+    throw ApiError.unauthorized(email ? 'Invalid email or password' : 'Invalid Agent ID or password');
   }
   if (!user.isActive) {
     throw ApiError.forbidden('This account has been disabled. Contact an administrator.');
@@ -112,6 +113,53 @@ const logout = asyncHandler(async (req, res) => {
 
 const me = asyncHandler(async (req, res) => {
   res.json({ success: true, data: req.user.toSafeJSON() });
+});
+
+// Phase D-1B: self-service only - identity comes exclusively from req.user
+// (set by protect from the authenticated JWT), never from any userId/id in
+// the request body, which is never read here at all. theme/language are
+// each updated only if actually present in the body (preferencesValidator
+// already guarantees at least one is, and that any supplied value is a
+// valid enum member), so an omitted field is never overwritten. Not
+// audit-logged - a cosmetic preference toggle, not a business/financial
+// action - and never touches the global Settings singleton.
+const updatePreferences = asyncHandler(async (req, res) => {
+  const { theme, language } = req.body;
+  if (theme !== undefined) req.user.themePreference = theme;
+  if (language !== undefined) req.user.languagePreference = language;
+  await req.user.save();
+  res.json({ success: true, data: req.user.toSafeJSON() });
+});
+
+// Phase H: self-service password change. When mustChangePassword is true
+// (set by an Admin's forced reset), the caller already proved their
+// identity by logging in with the temporary password, so currentPassword
+// is not required - only then. A normal, voluntary change always requires
+// it. Either way this reuses the exact same bcrypt hashing (the User
+// pre('save') hook) and the exact same pwv-based invalidation every other
+// password write already uses - a fresh token is issued so the frontend
+// can continue seamlessly, but every token issued before this call stops
+// matching pwv on its very next request.
+const changePassword = asyncHandler(async (req, res) => {
+  const { currentPassword, newPassword } = req.body;
+  const user = await User.findById(req.user._id).select('+password');
+  const wasForced = user.mustChangePassword;
+  if (!wasForced) {
+    if (!currentPassword || !(await user.comparePassword(currentPassword))) {
+      throw ApiError.unauthorized('Current password is incorrect');
+    }
+  }
+  user.password = newPassword;
+  user.mustChangePassword = false;
+  await user.save();
+  await recordAudit({
+    entityType: 'User',
+    entityId: user._id,
+    action: wasForced ? 'FORCE_PASSWORD_CHANGE_COMPLETED' : 'PASSWORD_CHANGED',
+    user: req.user,
+  });
+  const token = signAccessToken(user);
+  res.json({ success: true, data: { user: user.toSafeJSON(), token } });
 });
 
 const RESET_LINK_SENT = 'If that account exists, a reset link has been sent.';
@@ -293,4 +341,4 @@ const resendVerification = asyncHandler(async (req, res) => {
   res.json({ success: true, message: RESEND_SENT, resendCooldownSeconds: COOLDOWN_SECONDS });
 });
 
-module.exports = { register, login, logout, me, forgotPassword, resetPassword, signup, verifyEmail, resendVerification };
+module.exports = { register, login, logout, me, updatePreferences, changePassword, forgotPassword, resetPassword, signup, verifyEmail, resendVerification };

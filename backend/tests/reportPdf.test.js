@@ -1,6 +1,9 @@
 const request = require('supertest');
 const mongoose = require('mongoose');
-const { startTestDb, stopTestDb } = require('./testUtils');
+// Phase H: now also creates a Sales Agent in beforeAll (POST
+// /api/sales-agents uses a transaction), so this file needs the
+// replica-set-backed harness, not the plain standalone one.
+const { startTestDb, stopTestDb } = require('./testUtilsTransactional');
 const { resetRateLimits } = require('../middleware/rateLimit');
 const { parsePdf } = require('./helpers/pdfText');
 const { ROLES, ALL_ROLES } = require('../config/constants');
@@ -62,7 +65,7 @@ beforeAll(async () => {
   app = require('../app');
 
   await request(app).post('/api/auth/register').send({ name: 'Admin', email: 'admin@reportpdf.com', password: 'AdminPass123', role: ADMIN });
-  for (const role of ALL_ROLES) {
+  for (const role of ALL_ROLES.filter((r) => r !== ROLES.SALES_AGENT)) {
     const email = role === ADMIN ? 'admin@reportpdf.com' : `${role.replace(/[^a-z]/gi, '').toLowerCase()}@reportpdf.com`;
     const password = role === ADMIN ? 'AdminPass123' : 'RolePass123';
     if (role !== ADMIN) await request(app).post('/api/users').set('Authorization', `Bearer ${tokens[ADMIN]}`).send({ name: role, email, password, role });
@@ -70,6 +73,18 @@ beforeAll(async () => {
     tokens[role] = login.body.data.token;
     ids[role] = login.body.data.user._id;
   }
+
+  // Phase H: Sales Agent accounts are created exclusively via
+  // /api/sales-agents now (POST /api/users rejects role 'Sales Agent') -
+  // still needed as a genuine, working token so this file's "Sales Agent
+  // is always 403 regardless of report.roles" assertions stay meaningful.
+  const agent = await request(app)
+    .post('/api/sales-agents')
+    .set('Authorization', `Bearer ${tokens[ADMIN]}`)
+    .send({ name: 'Sales Agent', email: 'salesagent@reportpdf.com', password: 'RolePass123', commissionPercent: 10 });
+  const agentLogin = await request(app).post('/api/auth/login').send({ agentId: agent.body.data.agentId, password: 'RolePass123' });
+  tokens[ROLES.SALES_AGENT] = agentLogin.body.data.token;
+  ids[ROLES.SALES_AGENT] = agentLogin.body.data.user._id;
 
   const Customer = require('../models/Customer');
   const WarehouseLocation = require('../models/WarehouseLocation');
@@ -246,7 +261,10 @@ describe('CSV is removed and JSON is unchanged', () => {
 describe('role permissions are unchanged for PDF downloads', () => {
   for (const report of REPORTS) {
     for (const role of ALL_ROLES) {
-      const expected = report.roles.includes(role) ? 200 : 403;
+      // Sales Agent is a separate, restricted portal role that can never
+      // reach any general ERP endpoint - enforced centrally in
+      // middleware/auth.js, independent of each report's own role list.
+      const expected = role !== ROLES.SALES_AGENT && report.roles.includes(role) ? 200 : 403;
       test(`${role} -> ${report.path}?format=pdf is ${expected}`, async () => {
         const res = await getPdf(`${report.path}?format=pdf`, role);
         expect(res.status).toBe(expected);

@@ -4,6 +4,20 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>HR Warehouse ERP</title>
+    <script>
+      // Phase D-4: applies the signed-in user's saved theme before React
+      // mounts, so there is no flash of the light default on refresh.
+      // Pre-auth (no token yet) always stays light - the sensible fallback.
+      (function () {
+        try {
+          var token = localStorage.getItem('hrw_token');
+          var user = token ? JSON.parse(localStorage.getItem('hrw_user') || 'null') : null;
+          document.documentElement.setAttribute('data-theme', user && user.themePreference === 'dark' ? 'dark' : 'light');
+        } catch (e) {
+          document.documentElement.setAttribute('data-theme', 'light');
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -45,6 +45,16 @@ beforeAll(async () => {
   items.p2 = await make('ITM-F002', owners.patel, { status: 'Received' });
   items.p3 = await make('ITM-F003', owners.patel, { isArchived: true });
   items.s1 = await make('ITM-F004', owners.shah, { status: 'In Warehouse' });
+
+  // Dedicated owner for the excludeCompleted tests below, so these new
+  // fixtures never change the exact-match assertions already made above
+  // against owners.patel/owners.shah.
+  owners.mehta = await Customer.create({ customerId: 'CUST-F5', name: 'Nitin Mehta', phone: '9000000035' });
+  items.available = await make('ITM-F005', owners.mehta, { status: 'Available for Sale' });
+  items.sold = await make('ITM-F006', owners.mehta, { status: 'Sold' });
+  items.dispatchPending = await make('ITM-F007', owners.mehta, { status: 'Dispatch Pending' });
+  items.dispatched = await make('ITM-F008', owners.mehta, { status: 'Dispatched' });
+  items.closed = await make('ITM-F009', owners.mehta, { status: 'Closed' });
 }, 60000);
 
 beforeEach(() => resetRateLimits());
@@ -128,6 +138,83 @@ describe('one item or selected items (?ids=)', () => {
     const list = await getList({ ids: ids() });
     expect(list.status).toBe(400);
     expect(list.body.message).toBe(message);
+  });
+});
+
+describe('excludeCompleted filter (hide Sold/Completed items from the default active Inventory List)', () => {
+  test('excludeCompleted=true hides Sold/Dispatch Pending/Dispatched/Closed items but keeps Available for Sale ones', async () => {
+    const list = await getList({ owner: String(owners.mehta._id), excludeCompleted: 'true' });
+    expect(list.status).toBe(200);
+    expect(list.body.data.map((i) => i.itemId).sort()).toEqual(['ITM-F005']);
+  });
+
+  test('without excludeCompleted, nothing changes - every status is still returned (backward compatible default)', async () => {
+    const list = await getList({ owner: String(owners.mehta._id) });
+    expect(list.body.data.map((i) => i.itemId).sort()).toEqual(['ITM-F005', 'ITM-F006', 'ITM-F007', 'ITM-F008', 'ITM-F009']);
+  });
+
+  test('an explicit status filter overrides excludeCompleted, so a specific completed status can still be looked up', async () => {
+    const list = await getList({ owner: String(owners.mehta._id), excludeCompleted: 'true', status: 'Sold' });
+    expect(list.body.data.map((i) => i.itemId)).toEqual(['ITM-F006']);
+  });
+
+  test('the PDF export respects excludeCompleted exactly like the list', async () => {
+    const { ids } = await pdfItemIds({ owner: String(owners.mehta._id), excludeCompleted: 'true' });
+    expect(ids).toEqual(['ITM-F005']);
+  });
+});
+
+describe('Professional Inventory Status Filtering - status tabs', () => {
+  test('selecting a status returns ONLY that status, never the rest of inventory (strict per-tab filtering)', async () => {
+    const statuses = ['Available for Sale', 'Sold', 'Dispatch Pending', 'Dispatched', 'Closed', 'Under Refurbishment'];
+    for (const s of statuses) {
+      const list = await getList({ owner: String(owners.mehta._id), status: s });
+      expect(list.status).toBe(200);
+      expect(list.body.data.every((i) => i.status === s)).toBe(true);
+      expect(list.body.data.some((i) => i.status !== s)).toBe(false);
+    }
+    // Sold specifically must never leak Available/Dispatched/other items.
+    const sold = await getList({ owner: String(owners.mehta._id), status: 'Sold' });
+    expect(sold.body.data.map((i) => i.itemId)).toEqual(['ITM-F006']);
+  });
+
+  test('"All Inventory" (no status param) returns every status permitted by the existing access rules', async () => {
+    const all = await getList({ owner: String(owners.mehta._id) });
+    expect(all.body.data.map((i) => i.itemId).sort()).toEqual(['ITM-F005', 'ITM-F006', 'ITM-F007', 'ITM-F008', 'ITM-F009']);
+  });
+
+  test('GET /api/items/status-counts reports an accurate count per status, matching what each tab actually returns', async () => {
+    const res = await request(app).get('/api/items/status-counts').set('Authorization', `Bearer ${token}`);
+    expect(res.status).toBe(200);
+    expect(res.body.data.Sold).toBeGreaterThanOrEqual(1);
+    expect(res.body.data['Available for Sale']).toBeGreaterThanOrEqual(1);
+    expect(res.body.data.all).toBe(
+      Object.entries(res.body.data).filter(([k]) => k !== 'all').reduce((sum, [, v]) => sum + v, 0)
+    );
+
+    // The count for Sold must match exactly what selecting that tab returns.
+    const soldList = await getList({ status: 'Sold' });
+    expect(res.body.data.Sold).toBe(soldList.body.pagination.total);
+  });
+
+  test('status-counts excludes archived items by default, and includes them with includeArchived=true', async () => {
+    const before = await request(app).get('/api/items/status-counts').set('Authorization', `Bearer ${token}`);
+    const archivedTotalBefore = before.body.data.all;
+    const withArchived = await request(app).get('/api/items/status-counts').query({ includeArchived: 'true' }).set('Authorization', `Bearer ${token}`);
+    // items.p3 is archived (ITM-F003) - it must be excluded by default and included when asked for.
+    expect(withArchived.body.data.all).toBeGreaterThan(archivedTotalBefore);
+  });
+
+  test('a status tab combined with search still narrows correctly (search within the selected status)', async () => {
+    const res = await getList({ owner: String(owners.mehta._id), status: 'Sold', search: 'ITM-F006' });
+    expect(res.body.data.map((i) => i.itemId)).toEqual(['ITM-F006']);
+    const miss = await getList({ owner: String(owners.mehta._id), status: 'Sold', search: 'ITM-F007' });
+    expect(miss.body.data).toEqual([]);
+  });
+
+  test('PDF export for a status tab contains only that status', async () => {
+    const { ids } = await pdfItemIds({ owner: String(owners.mehta._id), status: 'Sold' });
+    expect(ids).toEqual(['ITM-F006']);
   });
 });
 

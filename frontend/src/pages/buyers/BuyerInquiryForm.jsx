@@ -2,7 +2,10 @@ import { useState } from 'react';
 import { buyerApi } from '../../api/endpoints';
 import { apiErrorMessage } from '../../api/client';
 import Modal from '../../components/common/Modal';
+import ItemPicker from '../../components/common/ItemPicker';
 import { SALES_INQUIRY_SOURCE, BUYER_ENQUIRY_STATUS, INQUIRY_PRIORITY } from '../../utils/constants';
+import { useAuth } from '../../context/AuthContext';
+import { isWholeRupee } from '../../utils/money';
 
 // Every field here is entered manually. A user does NOT need to select an
 // existing Buyer or Inventory record - buyerName/productName are free text,
@@ -17,6 +20,7 @@ const emptyForm = {
   address: '',
   productName: '',
   productId: '',
+  item: null,
   quantity: 1,
   expectedPrice: '',
   mrp: '',
@@ -37,6 +41,7 @@ function toFormState(enquiry) {
     address: enquiry.address || '',
     productName: enquiry.productName || '',
     productId: enquiry.productId || '',
+    item: enquiry.item || null,
     quantity: enquiry.quantity ?? 1,
     expectedPrice: enquiry.expectedPrice ?? '',
     mrp: enquiry.mrp ?? '',
@@ -50,6 +55,7 @@ function toFormState(enquiry) {
 }
 
 export default function BuyerInquiryForm({ enquiry, onClose, onSaved }) {
+  const { t } = useAuth();
   const [form, setForm] = useState(enquiry ? toFormState(enquiry) : emptyForm);
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
@@ -62,14 +68,23 @@ export default function BuyerInquiryForm({ enquiry, onClose, onSaved }) {
 
   function validate() {
     const errs = {};
-    if (!form.buyerName.trim()) errs.buyerName = 'Buyer name is required';
-    if (!form.phone.trim()) errs.phone = 'Phone is required';
-    if (form.email && !/^\S+@\S+\.\S+$/.test(form.email)) errs.email = 'Invalid email';
-    if (!form.productName.trim()) errs.productName = 'Product name / description is required';
-    for (const [field, label] of [['quantity', 'Quantity'], ['expectedPrice', 'Expected buying price'], ['mrp', 'MRP'], ['hrMartPrice', 'HR Mart Price']]) {
+    if (!form.buyerName.trim()) errs.buyerName = t('buyerInquiries.form.errBuyerName');
+    if (!form.phone.trim()) errs.phone = t('buyerInquiries.form.errPhone');
+    if (form.email && !/^\S+@\S+\.\S+$/.test(form.email)) errs.email = t('buyerInquiries.form.errEmail');
+    if (!form.productName.trim()) errs.productName = t('buyerInquiries.form.errProductName');
+    for (const [field, labelKey] of [
+      ['quantity', 'buyerInquiries.form.errLabelQuantity'],
+      ['expectedPrice', 'buyerInquiries.form.errLabelExpectedPrice'],
+      ['mrp', 'buyerInquiries.form.errLabelMrp'],
+      ['hrMartPrice', 'buyerInquiries.form.errLabelHrMartPrice'],
+    ]) {
       const v = form[field];
       if (v !== '' && v !== null && v !== undefined && (isNaN(Number(v)) || Number(v) < 0)) {
-        errs[field] = `${label} must be a valid non-negative number`;
+        errs[field] = t('buyerInquiries.form.errNonNegative', { label: t(labelKey) });
+      } else if (['expectedPrice', 'mrp', 'hrMartPrice'].includes(field) && !isWholeRupee(v)) {
+        // Final Change Phase, Change 3: whole-rupee amounts only - quantity
+        // is a unit count, not a Rupee amount, so it is excluded here.
+        errs[field] = t('common.wholeRupeeError', { field: t(labelKey) });
       }
     }
     setFieldErrors(errs);
@@ -80,7 +95,7 @@ export default function BuyerInquiryForm({ enquiry, onClose, onSaved }) {
     e.preventDefault();
     setError('');
     if (!validate()) {
-      setError('Please fix the highlighted fields before saving.');
+      setError(t('buyerInquiries.form.fixErrors'));
       return;
     }
     setSaving(true);
@@ -93,6 +108,7 @@ export default function BuyerInquiryForm({ enquiry, onClose, onSaved }) {
         address: form.address,
         productName: form.productName,
         productId: form.productId,
+        item: form.item?._id || null,
         quantity: form.quantity === '' ? 1 : Number(form.quantity),
         priority: form.priority,
         status: form.status,
@@ -117,103 +133,108 @@ export default function BuyerInquiryForm({ enquiry, onClose, onSaved }) {
   }
 
   return (
-    <Modal title={enquiry ? 'Edit Buyer Inquiry' : 'New Buyer Inquiry'} onClose={onClose}>
+    <Modal title={enquiry ? t('buyerInquiries.form.editTitle') : t('buyerInquiries.form.newTitle')} onClose={onClose}>
       {error && <p className="form-error" style={{ marginBottom: 12 }}>{error}</p>}
       <form onSubmit={handleSubmit}>
-        <h4 style={{ marginTop: 0 }}>Buyer Information</h4>
+        <h4 style={{ marginTop: 0 }}>{t('buyerInquiries.buyerInfoHeading')}</h4>
         <div className="form-grid">
           <div className="form-field">
-            <label>Buyer Name <span className="required">*</span></label>
+            <label>{t('buyerInquiries.form.buyerName')} <span className="required">*</span></label>
             <input required value={form.buyerName} onChange={(e) => set('buyerName', e.target.value)} />
             {fieldErrors.buyerName && <span className="form-error">{fieldErrors.buyerName}</span>}
           </div>
           <div className="form-field">
-            <label>Company / Business Name</label>
+            <label>{t('buyerInquiries.form.companyName')}</label>
             <input value={form.companyName} onChange={(e) => set('companyName', e.target.value)} />
           </div>
           <div className="form-field">
-            <label>Phone <span className="required">*</span></label>
+            <label>{t('buyerInquiries.form.phone')} <span className="required">*</span></label>
             <input required value={form.phone} onChange={(e) => set('phone', e.target.value)} />
             {fieldErrors.phone && <span className="form-error">{fieldErrors.phone}</span>}
           </div>
           <div className="form-field">
-            <label>Email</label>
+            <label>{t('buyerInquiries.form.email')}</label>
             <input type="email" value={form.email} onChange={(e) => set('email', e.target.value)} />
             {fieldErrors.email && <span className="form-error">{fieldErrors.email}</span>}
           </div>
           <div className="form-field">
-            <label>Inquiry Source</label>
+            <label>{t('buyerInquiries.form.inquirySource')}</label>
             <select value={form.source} onChange={(e) => set('source', e.target.value)}>
               {SALES_INQUIRY_SOURCE.map((s) => <option key={s} value={s}>{s}</option>)}
             </select>
           </div>
         </div>
         <div className="form-field">
-          <label>Address</label>
+          <label>{t('buyerInquiries.form.address')}</label>
           <textarea rows={2} value={form.address} onChange={(e) => set('address', e.target.value)} />
         </div>
 
-        <h4>Product Information (entered manually - does not need to exist in Inventory)</h4>
+        <h4>{t('buyerInquiries.form.productInfoHeading')}</h4>
         <div className="form-grid">
           <div className="form-field" style={{ gridColumn: '1 / -1' }}>
-            <label>Product Name / Description <span className="required">*</span></label>
+            <label>{t('buyerInquiries.form.productName')} <span className="required">*</span></label>
             <input required value={form.productName} onChange={(e) => set('productName', e.target.value)} />
             {fieldErrors.productName && <span className="form-error">{fieldErrors.productName}</span>}
           </div>
           <div className="form-field">
-            <label>Product ID (if applicable)</label>
+            <label>{t('buyerInquiries.form.productId')}</label>
             <input value={form.productId} onChange={(e) => set('productId', e.target.value)} />
           </div>
+          <div className="form-field" style={{ gridColumn: '1 / -1' }}>
+            <label>{t('inventory.itemPicker.label')}</label>
+            <ItemPicker value={form.item} onSelect={(item) => set('item', item)} />
+            <span style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>{t('inventory.itemPicker.hint')}</span>
+          </div>
           <div className="form-field">
-            <label>Quantity Required</label>
+            <label>{t('buyerInquiries.form.quantity')}</label>
             <input type="number" min="0.01" step="any" value={form.quantity} onChange={(e) => set('quantity', e.target.value)} />
             {fieldErrors.quantity && <span className="form-error">{fieldErrors.quantity}</span>}
           </div>
           <div className="form-field">
-            <label>Expected Buying Price</label>
-            <input type="number" min="0" step="any" value={form.expectedPrice} onChange={(e) => set('expectedPrice', e.target.value)} />
+            <label>{t('buyerInquiries.form.expectedBuyingPrice')}</label>
+            <input type="number" min="0" step="1" value={form.expectedPrice} onChange={(e) => set('expectedPrice', e.target.value)} />
             {fieldErrors.expectedPrice && <span className="form-error">{fieldErrors.expectedPrice}</span>}
           </div>
           <div className="form-field">
-            <label>MRP (if applicable)</label>
-            <input type="number" min="0" step="any" value={form.mrp} onChange={(e) => set('mrp', e.target.value)} />
+            <label>{t('buyerInquiries.form.mrp')}</label>
+            <input type="number" min="0" step="1" value={form.mrp} onChange={(e) => set('mrp', e.target.value)} />
             {fieldErrors.mrp && <span className="form-error">{fieldErrors.mrp}</span>}
           </div>
           <div className="form-field">
-            <label>HR Mart Price (if applicable)</label>
-            <input type="number" min="0" step="any" value={form.hrMartPrice} onChange={(e) => set('hrMartPrice', e.target.value)} />
+            <label>{t('buyerInquiries.form.hrMartPrice')}</label>
+            <input type="number" min="0" step="1" value={form.hrMartPrice} onChange={(e) => set('hrMartPrice', e.target.value)} />
             {fieldErrors.hrMartPrice && <span className="form-error">{fieldErrors.hrMartPrice}</span>}
           </div>
         </div>
 
-        <h4>Tracking</h4>
+        <h4>{t('buyerInquiries.trackingHeading')}</h4>
         <div className="form-grid">
           <div className="form-field">
-            <label>Priority</label>
+            <label>{t('buyerInquiries.form.priority')}</label>
             <select value={form.priority} onChange={(e) => set('priority', e.target.value)}>
               {INQUIRY_PRIORITY.map((p) => <option key={p} value={p}>{p}</option>)}
             </select>
           </div>
           <div className="form-field">
-            <label>Inquiry Status</label>
+            <label>{t('buyerInquiries.form.inquiryStatus')}</label>
             <select value={form.status} onChange={(e) => set('status', e.target.value)}>
               {BUYER_ENQUIRY_STATUS.map((s) => <option key={s} value={s}>{s}</option>)}
             </select>
           </div>
           <div className="form-field">
-            <label>Follow-up Date</label>
+            <label>{t('buyerInquiries.form.followUpDate')}</label>
             <input type="date" value={form.followUpDate} onChange={(e) => set('followUpDate', e.target.value)} />
           </div>
         </div>
 
         <div className="form-field">
-          <label>Notes</label>
+          <label>{t('buyerInquiries.form.notes')}</label>
           <textarea rows={3} value={form.notes} onChange={(e) => set('notes', e.target.value)} />
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 10 }}>
-          <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Saving...' : 'Save'}</button>
+          <button type="button" className="btn btn-secondary" onClick={onClose}>{t('common.cancel')}</button>
+          <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? t('common.saving') : t('common.save')}</button>
         </div>
       </form>
     </Modal>

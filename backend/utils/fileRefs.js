@@ -54,6 +54,16 @@ function isApprovedFileRef(ref, folder) {
   return DELIVERY_EXTENSIONS[parsed.resourceType].includes(parsed.rest.slice(ref.publicId.length + 1));
 }
 
+// Item Photo Management: mainPhoto must be an approved reference in the
+// given folder (same account/folder rule as isApprovedFileRef) AND must be
+// an image resource - never raw/PDF, even if it otherwise points at an
+// approved hrwarehouse/items public ID.
+function isApprovedImageRef(ref, folder) {
+  if (!isApprovedFileRef(ref, folder)) return false;
+  const parsed = parseCloudinaryUrl(ref.url);
+  return Boolean(parsed && parsed.resourceType === 'image');
+}
+
 function isApprovedLogoUrl(url) {
   const parsed = parseCloudinaryUrl(url);
   return Boolean(parsed && parsed.resourceType === 'image' && LOGO_PATH_PATTERN.test(parsed.rest));
@@ -98,13 +108,61 @@ function sanitizeFileRefs(body, fields, existingDoc, user) {
   }
 }
 
+// Same trust rules as sanitizeFileRefs, for a single-object field (e.g.
+// Item.mainPhoto) rather than an array. undefined leaves the field
+// untouched (not included in this update); null/'' explicitly clears it;
+// an unchanged existing reference is kept as-is; anything else must be an
+// approved IMAGE reference in `folder` - never an arbitrary external URL,
+// a raw/PDF resource, or a reference from another folder/account.
+function sanitizeSingleFileRef(body, field, folder, existingDoc, user) {
+  if (body[field] === undefined) return;
+  if (body[field] === null || body[field] === '') {
+    body[field] = null;
+    return;
+  }
+  const entry = body[field];
+  if (typeof entry !== 'object' || Array.isArray(entry)) throw invalidRef(field, 'Expected a single file reference');
+
+  const stored = existingDoc && existingDoc[field];
+  if (stored && entry._id && String(stored._id) === String(entry._id) && stored.url === entry.url && stored.publicId === entry.publicId) {
+    body[field] = typeof stored.toObject === 'function' ? stored.toObject() : stored;
+    return;
+  }
+  if (!isApprovedImageRef(entry, folder)) {
+    throw invalidRef(field, 'Entry is not an approved image file link');
+  }
+  body[field] = {
+    url: entry.url,
+    publicId: entry.publicId,
+    originalName: optionalString(entry.originalName),
+    label: optionalString(entry.label),
+    uploadedBy: user._id,
+  };
+}
+
 // companyLogoUrl: empty, unchanged, or an image from the configured account.
-function sanitizeLogoUrl(value, current) {
+// Phase G: the same rule governs upiQrUrl and authorizedSignatureUrl (both
+// static uploaded images, never a generated/external URL) - generalized
+// here so all three share one validated code path instead of three copies.
+function sanitizeBrandImageUrl(field, value, current) {
   if (value === '' || value === null || value === current) return value;
   if (!isApprovedLogoUrl(value)) {
-    throw invalidRef('companyLogoUrl', 'Must be an image URL from the configured Cloudinary account, or empty');
+    throw invalidRef(field, 'Must be an image URL from the configured Cloudinary account, or empty');
   }
   return value;
 }
 
-module.exports = { PUBLIC_ID_PATTERN, isApprovedFileRef, isApprovedLogoUrl, sanitizeFileRefs, sanitizeLogoUrl };
+function sanitizeLogoUrl(value, current) {
+  return sanitizeBrandImageUrl('companyLogoUrl', value, current);
+}
+
+module.exports = {
+  PUBLIC_ID_PATTERN,
+  isApprovedFileRef,
+  isApprovedImageRef,
+  isApprovedLogoUrl,
+  sanitizeFileRefs,
+  sanitizeSingleFileRef,
+  sanitizeLogoUrl,
+  sanitizeBrandImageUrl,
+};

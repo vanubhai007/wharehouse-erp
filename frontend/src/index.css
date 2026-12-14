@@ -1,4 +1,9 @@
 :root {
+  /* Phase D-6E fix #1: tells the browser this page supports light styling
+     for native controls it renders itself (checkbox/radio fill, the open
+     <select> list, date-input calendar icon) that CSS cannot otherwise
+     reach. Light theme keeps the existing light native-control appearance. */
+  color-scheme: light;
   --color-primary: #1a3d7c;
   --color-primary-light: #2d5bb0;
   --color-primary-dark: #102655;
@@ -16,6 +21,32 @@
   --color-danger: #c62828;
   --color-danger-bg: #fdecec;
   --color-info-bg: #e8f0fe;
+  --color-table-head-bg: #f0f3f9;
+  --color-row-hover: #f8faff;
+  --color-track-bg: #eef0f4;
+  --color-neutral-bg: #eef0f4;
+  --color-neutral-text: #52606d;
+  --color-backdrop: rgba(16, 38, 85, 0.5);
+  --color-disabled-bg: #9fb3d6;
+  --color-danger-border: #f3c6c6;
+  --color-danger-hover: #fadada;
+  /* Phase D-6D fix: headings/stat-values previously read color directly
+     from --color-primary-dark, which is ALSO the sidebar's background
+     color (see Layout.css .sidebar). That dual use is harmless in light
+     theme (a dark navy works for both a light-on-dark sidebar and dark-
+     text-on-white headings), but breaks in dark theme, where
+     --color-primary-dark is deliberately kept near-black for the sidebar
+     and is therefore unreadable as text on the equally-dark card surface.
+     --color-heading decouples the two: identical to --color-primary-dark
+     in light theme (pixel-identical, no light-theme change), but a bright
+     tone in dark theme (see below). */
+  --color-heading: var(--color-primary-dark);
+  /* Phase D-6E fix #3: was a hardcoded rgba(45, 91, 176, 0.15) (light
+     theme's own --color-primary-light as a literal rgba) directly in the
+     two focus-ring box-shadows below. Identical value here, so light
+     theme is unchanged; dark theme gets its own tone from the dark
+     palette instead of keeping this light-blue tint. */
+  --color-focus-ring: rgba(45, 91, 176, 0.15);
   --sidebar-width: 248px;
   --topbar-height: 60px;
   --radius: 8px;
@@ -23,6 +54,57 @@
   --shadow-sm: 0 1px 2px rgba(16, 38, 85, 0.07);
   --shadow-md: 0 6px 16px rgba(16, 38, 85, 0.1);
   --shadow-lg: 0 12px 28px rgba(16, 38, 85, 0.14);
+}
+
+/* Phase D-4: dark theme. Toggled by setting data-theme="dark" on <html>
+   (see AuthContext.jsx); every rule in this file already reads colors
+   through the variables above, so redefining them here is enough to
+   re-theme the whole app without touching individual component styles. */
+:root[data-theme='dark'] {
+  /* Phase D-6E fix #1: same mechanism as :root above, switched to dark so
+     the same native controls use the browser's own dark rendering instead
+     of always assuming light. */
+  color-scheme: dark;
+  --color-primary: #4b7fd1;
+  --color-primary-light: #6c98e0;
+  --color-primary-dark: #15223b;
+  --color-accent: #5b9bf5;
+  --color-bg: #12151e;
+  --color-surface: #1b1f2c;
+  --color-border: #2b3144;
+  --color-border-strong: #3b4259;
+  --color-text: #e7eaf3;
+  --color-text-muted: #9aa3ba;
+  --color-success: #3ecf8e;
+  --color-success-bg: #163a2a;
+  --color-warning: #e0ab4d;
+  --color-warning-bg: #3c2f14;
+  --color-danger: #f16b6b;
+  --color-danger-bg: #3b1d1d;
+  --color-info-bg: #1c2b46;
+  --color-table-head-bg: #202537;
+  --color-row-hover: #222739;
+  --color-track-bg: #262c3f;
+  --color-neutral-bg: #2a3142;
+  --color-neutral-text: #b2bacb;
+  --color-backdrop: rgba(0, 0, 0, 0.65);
+  --color-disabled-bg: #39456b;
+  --color-danger-border: #5a3030;
+  --color-danger-hover: #4a2424;
+  /* Phase D-6D fix: bright (not near-black) so headings and stat-card
+     values stay readable against --color-surface/--color-bg - see the
+     --color-heading comment in :root above for why this is separate from
+     --color-primary-dark (which stays dark here, for the sidebar). Reuses
+     --color-primary-light rather than a new hardcoded color, so headings
+     keep a brand-blue tint instead of becoming plain white. */
+  --color-heading: var(--color-primary-light);
+  /* Phase D-6E fix #3: dark theme's accent blue (#5b9bf5) as the glow
+     color, at a higher alpha than light theme's since a light-tinted glow
+     needs more opacity to read clearly against a dark surface. */
+  --color-focus-ring: rgba(91, 155, 245, 0.35);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 6px 16px rgba(0, 0, 0, 0.5);
+  --shadow-lg: 0 12px 28px rgba(0, 0, 0, 0.6);
 }
 
 * {
@@ -43,6 +125,13 @@ body {
   font-size: 14px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+  /* Phase D-6D fix: a defensive backstop - if any page's content is ever
+     forced wider than the viewport (the Dashboard stat-card bug this
+     fixes, or similar elsewhere), this stops the whole document from
+     gaining a horizontal scrollbar, which is what let that overflow also
+     shift the sticky Topbar's visible region. Does not affect the
+     sidebar's existing position:fixed + transform slide in/out. */
+  overflow-x: hidden;
 }
 
 a {
@@ -52,7 +141,7 @@ a {
 a:hover { color: var(--color-primary-light); }
 
 h1, h2, h3, h4 {
-  color: var(--color-primary-dark);
+  color: var(--color-heading);
   margin: 0 0 8px;
   line-height: 1.25;
   font-weight: 700;
@@ -93,7 +182,7 @@ button {
   color: #fff;
 }
 .btn-primary:hover { background: var(--color-primary-light); }
-.btn-primary:disabled { background: #9fb3d6; cursor: not-allowed; }
+.btn-primary:disabled { background: var(--color-disabled-bg); cursor: not-allowed; }
 
 .btn-secondary {
   background: var(--color-surface);
@@ -105,9 +194,9 @@ button {
 .btn-danger {
   background: var(--color-danger-bg);
   color: var(--color-danger);
-  border-color: #f3c6c6;
+  border-color: var(--color-danger-border);
 }
-.btn-danger:hover { background: #fadada; }
+.btn-danger:hover { background: var(--color-danger-hover); }
 
 .btn-sm { padding: 5px 10px; font-size: 12px; }
 
@@ -163,7 +252,7 @@ button {
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
   font-size: 14px;
-  background: #fff;
+  background: var(--color-surface);
   color: var(--color-text);
 }
 .form-field input:focus,
@@ -171,9 +260,20 @@ button {
 .form-field textarea:focus {
   outline: none;
   border-color: var(--color-primary-light);
-  box-shadow: 0 0 0 3px rgba(45, 91, 176, 0.15);
+  box-shadow: 0 0 0 3px var(--color-focus-ring);
 }
 .form-error { color: var(--color-danger); font-size: 12px; }
+
+/* Phase D-6E fix #5: no explicit placeholder color existed before, so it
+   fell back to each browser's own default grey - not guaranteed to read
+   well against the dark theme's surface. opacity: 1 counters Firefox's
+   default partial-opacity placeholder, for consistent rendering. */
+.form-field input::placeholder,
+.form-field textarea::placeholder,
+.toolbar input::placeholder {
+  color: var(--color-text-muted);
+  opacity: 1;
+}
 
 table.data-table {
   width: 100%;
@@ -191,20 +291,26 @@ table.data-table th, table.data-table td {
   vertical-align: middle;
 }
 table.data-table th {
-  background: #f0f3f9;
+  background: var(--color-table-head-bg);
   color: var(--color-text-muted);
   font-weight: 700;
-  text-transform: uppercase;
+  /* Phase D-6A: text-transform: uppercase removed - it is a Latin-script
+     convention with no effect in Hindi/Gujarati, so it gave English headers
+     a visual weight the other two languages silently never got. Weight +
+     color + size already distinguish headers from body text (13px, normal
+     weight, default color) consistently in all three scripts. */
   font-size: 11px;
   letter-spacing: 0.04em;
 }
 table.data-table tbody tr:last-child td { border-bottom: none; }
-table.data-table tbody tr:hover { background: #f8faff; }
+table.data-table tbody tr:hover { background: var(--color-row-hover); }
 
 /* Prevent horizontal page overflow / broken tables on narrow screens
    without requiring every page to wrap its <table> in a scroll container:
-   the table itself becomes the horizontally-scrollable element. */
-@media (max-width: 900px) {
+   the table itself becomes the horizontally-scrollable element.
+   Phase D-6B: widened from 900px to 1024px so this covers the full tablet
+   band, not just phones - desktop (>1024px) is completely unaffected. */
+@media (max-width: 1024px) {
   table.data-table {
     display: block;
     overflow-x: auto;
@@ -213,15 +319,86 @@ table.data-table tbody tr:hover { background: #f8faff; }
   table.data-table th, table.data-table td { white-space: nowrap; }
 }
 
+/* Phase D-6B: shared table -> mobile card pattern. A page opts in by
+   wrapping its existing, unchanged <table className="data-table"> in
+   <div className="table-responsive"> and adding a sibling
+   <div className="mobile-card-list"> containing one .mobile-card per row
+   (same data and actions already in the table - nothing removed, nothing
+   duplicated in logic, just an alternate rendering). CSS alone decides
+   which one is visible; no JS/structural change to the table itself. */
+@media (max-width: 768px) {
+  .table-responsive { display: none; }
+  .mobile-card-list { display: flex; }
+}
+.mobile-card-list {
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+}
+.mobile-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  padding: 14px 16px;
+}
+.mobile-card-title {
+  font-weight: 700;
+  font-size: 15px;
+  margin-bottom: 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+.mobile-card-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 5px 0;
+  font-size: 13px;
+  border-bottom: 1px solid var(--color-border);
+}
+.mobile-card-row:last-of-type { border-bottom: none; }
+.mobile-card-label { color: var(--color-text-muted); flex-shrink: 0; }
+.mobile-card-value { text-align: right; font-weight: 600; overflow-wrap: break-word; }
+.mobile-card-actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+
+/* Phase D-6B: Manage Permissions stays a scrollable matrix on narrow
+   screens (not cards - a card per role x module x 6 actions would be far
+   less usable than a compact grid). The module-name column is pinned so it
+   stays visible while scrolling horizontally through the 6 action columns. */
+.permissions-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.permissions-table th:first-child,
+.permissions-table td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--color-surface);
+}
+.permissions-table thead th:first-child { background: var(--color-table-head-bg); }
+/* Phase D-6E fix #4: the sticky cell's own static background (above) paints
+   over the row, so table.data-table tbody tr:hover's highlight never
+   reached it. More specific than that rule (tbody + tr:hover + td), so it
+   wins regardless of source order; non-hovered rows are unaffected. */
+.permissions-table tbody tr:hover td:first-child { background: var(--color-row-hover); }
+
 .badge {
   display: inline-block;
   padding: 3px 10px;
   border-radius: 999px;
   font-size: 11px;
   font-weight: 600;
-  white-space: nowrap;
+  /* Phase D-6A: no forced white-space: nowrap. Short labels (English, most
+     status words) still render on one line naturally; a long Hindi/Gujarati
+     translation that doesn't fit its table cell now wraps onto a second
+     line inside the pill instead of forcing the cell/table wider. */
+  max-width: 100%;
+  overflow-wrap: break-word;
+  line-height: 1.3;
 }
-.badge-grey { background: #eef0f4; color: #52606d; }
+.badge-grey { background: var(--color-neutral-bg); color: var(--color-neutral-text); }
 .badge-blue { background: var(--color-info-bg); color: var(--color-primary); }
 .badge-green { background: var(--color-success-bg); color: var(--color-success); }
 .badge-orange { background: var(--color-warning-bg); color: var(--color-warning); }
@@ -242,24 +419,29 @@ table.data-table tbody tr:hover { background: #f8faff; }
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
   font-size: 13px;
-  background: #fff;
+  background: var(--color-surface);
   color: var(--color-text);
 }
 .toolbar input:focus, .toolbar select:focus {
   outline: none;
   border-color: var(--color-primary-light);
-  box-shadow: 0 0 0 3px rgba(45, 91, 176, 0.15);
+  box-shadow: 0 0 0 3px var(--color-focus-ring);
 }
 
 .modal-backdrop {
-  position: fixed; inset: 0; background: rgba(16, 38, 85, 0.5);
+  position: fixed; inset: 0; background: var(--color-backdrop);
   display: flex; align-items: center; justify-content: center; z-index: 1000;
   padding: 16px;
 }
 .modal-box {
-  background: #fff; border-radius: var(--radius-lg); box-shadow: var(--shadow-lg);
+  background: var(--color-surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg);
   max-width: 520px; width: 100%; padding: 24px; max-height: 90vh; overflow-y: auto;
 }
+/* Phase D-6A: optional Modal size variants (see Modal.jsx). .modal-box--md
+   is intentionally not redeclared here - the base .modal-box rule above
+   already is the "md"/default width, unchanged from before this phase. */
+.modal-box--sm { max-width: 400px; }
+.modal-box--lg { max-width: 820px; }
 
 .stat-cards {
   display: grid;
@@ -275,10 +457,23 @@ table.data-table tbody tr:hover { background: #f8faff; }
   box-shadow: var(--shadow-sm);
   cursor: pointer;
   transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease;
+  /* Phase D-6D fix: grid items default to min-width: auto (their content's
+     own min-content width); without this, a card holding a long value
+     can never shrink to its 1fr share, forcing the whole grid wider than
+     the viewport. */
+  min-width: 0;
 }
 .stat-card:hover { box-shadow: var(--shadow-md); transform: translateY(-2px); border-color: var(--color-border-strong); }
-.stat-card .label { font-size: 12px; color: var(--color-text-muted); font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; }
-.stat-card .value { font-size: 26px; font-weight: 700; color: var(--color-primary-dark); margin-top: 4px; }
+.stat-card .label { font-size: 12px; color: var(--color-text-muted); font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; overflow-wrap: break-word; }
+/* Phase D-6D fix: a long, unbreakable formatted value (e.g. "₹1,20,000" -
+   Indian digit grouping has no spaces to wrap at) has no natural break
+   point, so without this it forces its own min-content width - and since
+   .stat-card is a grid item, CSS grid's default min-width: auto then
+   refuses to shrink that column below it, widening the whole .stat-cards
+   grid (and the page) past the viewport. overflow-wrap lets a long value
+   break instead of forcing width; min-width: 0 on .stat-card (below) lets
+   the grid actually honor that and shrink to fit. */
+.stat-card .value { font-size: 26px; font-weight: 700; color: var(--color-heading); margin-top: 4px; overflow-wrap: break-word; }
 
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--color-border); margin-bottom: 16px; overflow-x: auto; }
 .tab-btn { padding: 10px 16px; background: none; border: none; font-weight: 600; color: var(--color-text-muted); border-bottom: 2px solid transparent; white-space: nowrap; transition: color 0.12s ease; }
@@ -292,7 +487,7 @@ table.data-table tbody tr:hover { background: #f8faff; }
   text-align: center;
   color: var(--color-text-muted);
   cursor: pointer;
-  background: #fafbfd;
+  background: var(--color-bg);
 }
 .upload-zone.dragover { border-color: var(--color-primary); background: var(--color-info-bg); }
 .thumb-gallery { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
@@ -303,7 +498,103 @@ table.data-table tbody tr:hover { background: #f8faff; }
   border: none; border-radius: 50%; width: 20px; height: 20px; font-size: 12px; line-height: 1;
 }
 
+/* Item Photo Management (Phase C) */
+.main-photo-box {
+  position: relative;
+  width: 180px;
+  height: 180px;
+  border: 2px dashed var(--color-border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  cursor: pointer;
+  background: var(--color-bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.main-photo-box img { width: 100%; height: 100%; object-fit: cover; }
+.main-photo-placeholder { color: var(--color-text-muted); font-size: 13px; text-align: center; padding: 10px; }
+.thumb .set-main-btn {
+  position: absolute; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.6); color: #fff;
+  border: none; font-size: 10px; line-height: 1.6; padding: 2px 0; cursor: pointer;
+}
+.thumb .set-main-btn:hover { background: var(--color-primary); }
+
 @media (max-width: 768px) {
   .page { padding: 14px; }
   .stat-cards { grid-template-columns: repeat(2, 1fr); }
+  .main-photo-box { width: 140px; height: 140px; }
+}
+
+@media (max-width: 480px) {
+  .main-photo-box { width: 120px; height: 120px; }
+  .thumb { width: 78px; height: 78px; }
+}
+
+/* Optional Item Picker (Phase D) - Sales/Buyer Inquiry forms */
+.item-picker { position: relative; }
+.item-picker input { width: 100%; }
+.item-picker-dropdown {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  margin-top: 4px;
+  max-height: 260px;
+  overflow-y: auto;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-md);
+}
+.item-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.item-picker-row:hover { background: var(--color-row-hover); }
+.item-picker-row--empty { color: var(--color-text-muted); cursor: default; }
+.item-picker-row--empty:hover { background: transparent; }
+.item-picker-row img,
+.item-picker-thumb-placeholder {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius);
+  object-fit: cover;
+  flex-shrink: 0;
+}
+.item-picker-thumb-placeholder { background: var(--color-bg); border: 1px solid var(--color-border); display: inline-block; }
+.item-picker-selected {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-bg);
+}
+.item-picker-selected img,
+.item-picker-selected .item-picker-thumb-placeholder {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius);
+  object-fit: cover;
+  flex-shrink: 0;
+}
+.item-picker-selected-info { flex: 1; font-size: 13px; }
+
+@media (max-width: 480px) {
+  .item-picker-dropdown { max-height: 200px; }
+}
+
+/* Phase D-6D fix: below 480px (covers the 390px/320px test widths), even
+   two equal columns leave too little room for a long translated label or
+   value, so stat cards go full-width/single-column here. Tablet (481-768px)
+   and desktop are untouched above. */
+@media (max-width: 480px) {
+  .stat-cards { grid-template-columns: 1fr; }
 }

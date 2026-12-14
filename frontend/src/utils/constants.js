@@ -42,9 +42,10 @@ export const EXPENSE_CATEGORIES = [
 ];
 
 export const SALES_INQUIRY_SOURCE = ['Website', 'Phone', 'Walk-in', 'Email', 'Referral', 'Other'];
-export const SALES_INQUIRY_STATUS = ['New', 'Contacted', 'Qualified', 'Converted', 'Closed', 'Lost'];
+export const SALES_INQUIRY_STATUS = ['New', 'Contacted', 'Qualified', 'Converted', 'Closed', 'Lost', 'Waiting for Stock', 'Newly Available'];
 export const INQUIRY_PRIORITY = ['Low', 'Medium', 'High'];
 export const BUYER_ENQUIRY_STATUS = ['Open', 'Negotiating', 'Converted', 'Closed'];
+export const FOLLOW_UP_OUTCOMES = ['Contacted', 'Interested', 'Not Interested', 'Follow-up Required', 'Converted to Sale'];
 
 export const ROLES = {
   ADMIN: 'Admin',

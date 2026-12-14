@@ -245,3 +245,4 @@ if (require.main === module) {
 }
 
 module.exports = { run, checkSeedPreconditions, generateDemoPassword };
+

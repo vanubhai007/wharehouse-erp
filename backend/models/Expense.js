@@ -19,7 +19,33 @@ const expenseSchema = new mongoose.Schema(
     // treated as a likely duplicate and rejected unless forced.
     dedupeKey: { type: String, index: true },
     isSystemGenerated: { type: Boolean, default: false }, // true for auto rental charges
+    // Phase D-1A: replaces the old hard-delete endpoint. isSystemGenerated
+    // rows are blocked from archiving exactly as they were blocked from
+    // deleting before (see expenseController.archiveExpense).
+    isArchived: { type: Boolean, default: false },
+    archivedAt: { type: Date },
+    archivedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    archiveReason: { type: String },
+    restoredAt: { type: Date },
+    restoredBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    restoreReason: { type: String },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+
+    // Final Change Phase, Change 5: written once, by itemController.deleteItem
+    // only, at the moment the Item this expense references is permanently
+    // deleted - `item` above is deliberately left pointing at that
+    // now-gone ObjectId forever (same precedent as AuditLog.entityId
+    // outliving its subject) rather than being nulled out, so this stays
+    // undefined for every expense whose item is still alive. A read path
+    // that populates `item` and gets back null should fall back to this
+    // for display instead of showing a blank.
+    itemSnapshot: {
+      itemId: { type: String },
+      name: { type: String },
+      category: { type: String },
+      brand: { type: String },
+      owner: { type: mongoose.Schema.Types.ObjectId, ref: 'Customer' },
+    },
   },
   { timestamps: true }
 );

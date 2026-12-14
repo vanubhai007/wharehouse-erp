@@ -16,6 +16,9 @@ const UPLOAD_FOLDERS = {
   expenses: [ROLES.ADMIN, ROLES.WAREHOUSE_MANAGER, ROLES.ACCOUNTS],
   payments: [ROLES.ADMIN, ROLES.ACCOUNTS],
   refurbishment: [ROLES.ADMIN, ROLES.WAREHOUSE_MANAGER, ROLES.WAREHOUSE_STAFF],
+  // Phase G: Invoice Branding assets (company logo, UPI QR, authorized
+  // signature) - Admin-only, matching PUT /api/settings itself.
+  settings: [ROLES.ADMIN],
 };
 const ALLOWED_MIME = [
   'image/jpeg',

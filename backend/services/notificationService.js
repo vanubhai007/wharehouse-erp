@@ -76,6 +76,17 @@ const events = {
     notifyBoth(buyer, `Your order is scheduled for dispatch (${dispatch.dispatchNumber}).`),
   deliveryConfirmed: (dispatch, buyer) =>
     notifyBoth(buyer, `Delivery confirmed for dispatch ${dispatch.dispatchNumber}. Thank you!`),
+  // Lead-to-Stock Availability Alert feature: WhatsApp only (business rule
+  // names ERP Dashboard + WhatsApp as the two channels - this event
+  // deliberately does not call notifyBoth/email). The caller (see
+  // stockMatchService) is responsible for only invoking this on a
+  // confirmed, non-ambiguous, sufficient-quantity match - never a
+  // speculative one.
+  stockAvailable: (inquiry, item) =>
+    sendWhatsApp({
+      to: inquiry.phone,
+      message: `Good news! The item you enquired about (${inquiry.productName}${item?.itemId ? ` - ${item.itemId}` : ''}) is now available at HR Warehouse. Please contact us to proceed.`,
+    }),
 };
 
 async function notifyBoth(party, message) {

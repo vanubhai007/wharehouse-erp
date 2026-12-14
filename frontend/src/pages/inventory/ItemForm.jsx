@@ -3,18 +3,27 @@ import { itemApi, customerApi, warehouseApi } from '../../api/endpoints';
 import { apiErrorMessage } from '../../api/client';
 import Modal from '../../components/common/Modal';
 import FileUpload from '../../components/common/FileUpload';
+import ItemPhotoManager from '../../components/common/ItemPhotoManager';
+import { useAuth } from '../../context/AuthContext';
+import { isWholeRupee } from '../../utils/money';
 
 const CONDITIONS = ['New', 'Good', 'Fair', 'Needs Repair', 'Damaged'];
 
 export default function ItemForm({ onClose, onSaved }) {
+  const { t } = useAuth();
   const [customers, setCustomers] = useState([]);
   const [locations, setLocations] = useState([]);
   const [form, setForm] = useState({
-    name: '', sku: '', category: '', description: '', brand: '', model: '', serialNumber: '',
+    // Phase INV-D: sku/model/serialNumber are no longer collected here (the
+    // new Lead-to-Stock matching uses Name+Category+Brand+Size instead) -
+    // the legacy database fields themselves are untouched and still exist
+    // on the Item model/API for any item created before this phase.
+    name: '', category: '', description: '', brand: '',
     owner: '', trackingType: 'Serialized', quantity: 1, unit: 'pcs',
+    length: '', width: '', height: '',
     purchaseSource: '', purchaseDate: '', purchaseCost: '', estimatedResaleValue: '', mrp: '', hrMartPrice: '',
     condition: 'Good', currentLocation: '', storageAreaSqFt: '', receivedDate: '',
-    expectedDispatchDate: '', photos: [], documents: [],
+    expectedDispatchDate: '', mainPhoto: null, photos: [], documents: [],
   });
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -31,6 +40,19 @@ export default function ItemForm({ onClose, onSaved }) {
   async function handleSubmit(e) {
     e.preventDefault();
     setError('');
+    // Final Change Phase, Change 3: whole-rupee amounts only - checked here
+    // too (not just the backend) so the user sees the problem immediately.
+    for (const [field, label] of [
+      ['purchaseCost', t('inventory.form.purchaseCost')],
+      ['estimatedResaleValue', t('inventory.form.estimatedResaleValue')],
+      ['mrp', t('inventory.form.mrpForStickers')],
+      ['hrMartPrice', t('inventory.form.hrMartPriceForStickers')],
+    ]) {
+      if (!isWholeRupee(form[field])) {
+        setError(t('common.wholeRupeeError', { field: label }));
+        return;
+      }
+    }
     setSaving(true);
     try {
       const payload = { ...form, purchaseCost: Number(form.purchaseCost), quantity: Number(form.quantity) };
@@ -39,6 +61,12 @@ export default function ItemForm({ onClose, onSaved }) {
       else delete payload.mrp;
       if (form.hrMartPrice) payload.hrMartPrice = Number(form.hrMartPrice);
       else delete payload.hrMartPrice;
+      if (form.length) payload.length = Number(form.length);
+      else delete payload.length;
+      if (form.width) payload.width = Number(form.width);
+      else delete payload.width;
+      if (form.height) payload.height = Number(form.height);
+      else delete payload.height;
       if (form.storageAreaSqFt) payload.storageAreaSqFt = Number(form.storageAreaSqFt);
       if (!payload.currentLocation) delete payload.currentLocation;
       await itemApi.create(payload);
@@ -51,90 +79,95 @@ export default function ItemForm({ onClose, onSaved }) {
   }
 
   return (
-    <Modal title="New Inventory Item" onClose={onClose}>
+    <Modal title={t('inventory.form.newTitle')} onClose={onClose} size="lg">
       {error && <p className="form-error" style={{ marginBottom: 12 }}>{error}</p>}
       <form onSubmit={handleSubmit}>
         <div className="form-grid">
           <div className="form-field">
-            <label>Item Name <span className="required">*</span></label>
+            <label>{t('inventory.form.itemName')} <span className="required">*</span></label>
             <input required value={form.name} onChange={(e) => set('name', e.target.value)} />
           </div>
           <div className="form-field">
-            <label>Category <span className="required">*</span></label>
+            <label>{t('inventory.form.category')} <span className="required">*</span></label>
             <input required value={form.category} onChange={(e) => set('category', e.target.value)} />
           </div>
           <div className="form-field">
-            <label>SKU</label>
-            <input value={form.sku} onChange={(e) => set('sku', e.target.value)} />
-          </div>
-          <div className="form-field">
-            <label>Brand</label>
+            <label>{t('inventory.form.brand')}</label>
             <input value={form.brand} onChange={(e) => set('brand', e.target.value)} />
           </div>
           <div className="form-field">
-            <label>Model</label>
-            <input value={form.model} onChange={(e) => set('model', e.target.value)} />
-          </div>
-          <div className="form-field">
-            <label>Serial Number</label>
-            <input value={form.serialNumber} onChange={(e) => set('serialNumber', e.target.value)} />
-          </div>
-          <div className="form-field">
-            <label>Owner / Customer <span className="required">*</span></label>
+            <label>{t('inventory.form.ownerCustomer')} <span className="required">*</span></label>
             <select required value={form.owner} onChange={(e) => set('owner', e.target.value)}>
-              <option value="">Select owner...</option>
+              <option value="">{t('inventory.form.selectOwner')}</option>
               {customers.map((c) => (
                 <option key={c._id} value={c._id}>{c.businessName || c.name} ({c.customerId})</option>
               ))}
             </select>
           </div>
           <div className="form-field">
-            <label>Tracking Type</label>
+            <label>{t('inventory.form.trackingType')}</label>
             <select value={form.trackingType} onChange={(e) => set('trackingType', e.target.value)}>
-              <option value="Serialized">Serialized (individual asset)</option>
-              <option value="Batch">Batch (quantity-based)</option>
+              <option value="Serialized">{t('inventory.form.serializedOption')}</option>
+              <option value="Batch">{t('inventory.form.batchOption')}</option>
             </select>
           </div>
           {form.trackingType === 'Batch' && (
             <div className="form-field">
-              <label>Quantity</label>
-              <input type="number" min="0" value={form.quantity} onChange={(e) => set('quantity', e.target.value)} />
+              <label>{t('inventory.form.quantity')}</label>
+              <input type="number" min="1" value={form.quantity} onChange={(e) => set('quantity', e.target.value)} />
+              <span style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>{t('inventory.form.quantityBatchHint')}</span>
             </div>
           )}
           <div className="form-field">
-            <label>Condition</label>
+            <label>{t('inventory.form.condition')}</label>
             <select value={form.condition} onChange={(e) => set('condition', e.target.value)}>
               {CONDITIONS.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
           </div>
+          {/* Bug fix: no explicit step defaults to step=1 - length/width/
+              height all allow decimals server-side (itemValidators.js uses
+              isFloat for each), so step="any" is the correct fix. */}
           <div className="form-field">
-            <label>Purchase Source</label>
+            <label>{t('inventory.form.length')} ({t('inventory.form.ft')})</label>
+            <input type="number" min="0" step="any" value={form.length} onChange={(e) => set('length', e.target.value)} />
+          </div>
+          <div className="form-field">
+            <label>{t('inventory.form.width')} ({t('inventory.form.ft')})</label>
+            <input type="number" min="0" step="any" value={form.width} onChange={(e) => set('width', e.target.value)} />
+          </div>
+          <div className="form-field">
+            <label>{t('inventory.form.height')} ({t('inventory.form.ft')})</label>
+            <input type="number" min="0" step="any" value={form.height} onChange={(e) => set('height', e.target.value)} />
+          </div>
+          <div className="form-field">
+            <label>{t('inventory.form.purchaseSource')}</label>
             <input value={form.purchaseSource} onChange={(e) => set('purchaseSource', e.target.value)} />
           </div>
           <div className="form-field">
-            <label>Purchase Date</label>
+            <label>{t('inventory.form.purchaseDate')}</label>
             <input type="date" value={form.purchaseDate} onChange={(e) => set('purchaseDate', e.target.value)} />
           </div>
           <div className="form-field">
-            <label>Purchase Cost <span className="required">*</span></label>
-            <input required type="number" min="0" value={form.purchaseCost} onChange={(e) => set('purchaseCost', e.target.value)} />
+            <label>{form.trackingType === 'Batch' ? t('inventory.form.purchaseCostPerUnit') : t('inventory.form.purchaseCost')} <span className="required">*</span></label>
+            <input required type="number" min="0" step="1" value={form.purchaseCost} onChange={(e) => set('purchaseCost', e.target.value)} />
+            {form.trackingType === 'Batch' && <span style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>{t('inventory.form.purchaseCostBatchHint')}</span>}
           </div>
           <div className="form-field">
-            <label>Estimated Resale Value</label>
-            <input type="number" min="0" value={form.estimatedResaleValue} onChange={(e) => set('estimatedResaleValue', e.target.value)} />
+            <label>{t('inventory.form.estimatedResaleValue')}</label>
+            <input type="number" min="0" step="1" value={form.estimatedResaleValue} onChange={(e) => set('estimatedResaleValue', e.target.value)} />
           </div>
           <div className="form-field">
-            <label>MRP (for stickers)</label>
-            <input type="number" min="0" value={form.mrp} onChange={(e) => set('mrp', e.target.value)} />
+            <label>{t('inventory.form.mrpForStickers')}</label>
+            <input type="number" min="0" step="1" value={form.mrp} onChange={(e) => set('mrp', e.target.value)} />
           </div>
           <div className="form-field">
-            <label>HR Mart Price (for stickers)</label>
-            <input type="number" min="0" value={form.hrMartPrice} onChange={(e) => set('hrMartPrice', e.target.value)} />
+            <label>{t('inventory.form.hrMartPriceForStickers')}</label>
+            <input type="number" min="0" step="1" value={form.hrMartPrice} onChange={(e) => set('hrMartPrice', e.target.value)} />
           </div>
           <div className="form-field">
-            <label>Warehouse Location</label>
+            <label>{t('inventory.form.warehouseLocation')}</label>
             <select value={form.currentLocation} onChange={(e) => set('currentLocation', e.target.value)}>
-              <option value="">Not yet assigned</option>
+              <option value="">{t('inventory.form.notYetAssigned')}</option>
               {locations.map((l) => (
                 <option key={l._id} value={l._id}>{l.code} (Zone {l.zone}, {l.areaSqFt} sqft total)</option>
               ))}
@@ -142,30 +175,37 @@ export default function ItemForm({ onClose, onSaved }) {
           </div>
           {form.currentLocation && (
             <div className="form-field">
-              <label>Storage Area (sq ft)</label>
-              <input type="number" min="0" value={form.storageAreaSqFt} onChange={(e) => set('storageAreaSqFt', e.target.value)} />
+              <label>{t('inventory.form.storageArea')}</label>
+              {/* Bug fix: no explicit step defaults to step=1 - area in sq ft
+                  is naturally fractional, so step="any" is the correct fix
+                  (same as ItemDetail.jsx's identical field). */}
+              <input type="number" min="0" step="any" value={form.storageAreaSqFt} onChange={(e) => set('storageAreaSqFt', e.target.value)} />
             </div>
           )}
           <div className="form-field">
-            <label>Received Date</label>
+            <label>{t('inventory.form.receivedDate')}</label>
             <input type="date" value={form.receivedDate} onChange={(e) => set('receivedDate', e.target.value)} />
           </div>
           <div className="form-field">
-            <label>Expected Dispatch Date</label>
+            <label>{t('inventory.form.expectedDispatchDate')}</label>
             <input type="date" value={form.expectedDispatchDate} onChange={(e) => set('expectedDispatchDate', e.target.value)} />
           </div>
         </div>
         <div className="form-field">
-          <label>Description</label>
+          <label>{t('inventory.form.description')}</label>
           <textarea rows={2} value={form.description} onChange={(e) => set('description', e.target.value)} />
         </div>
 
-        <FileUpload folder="items" label="Item Photos" files={form.photos} onChange={(f) => set('photos', f)} />
-        <FileUpload folder="items" label="Bills / Receipts / Documents" files={form.documents} onChange={(f) => set('documents', f)} />
+        <ItemPhotoManager
+          mainPhoto={form.mainPhoto}
+          photos={form.photos}
+          onChange={({ mainPhoto, photos }) => setForm((f) => ({ ...f, mainPhoto, photos }))}
+        />
+        <FileUpload folder="items" label={t('inventory.form.billsDocuments')} files={form.documents} onChange={(f) => set('documents', f)} />
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 10 }}>
-          <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Saving...' : 'Create Item'}</button>
+          <button type="button" className="btn btn-secondary" onClick={onClose}>{t('common.cancel')}</button>
+          <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? t('common.saving') : t('inventory.form.createItem')}</button>
         </div>
       </form>
     </Modal>

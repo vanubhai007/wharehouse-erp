@@ -7,6 +7,7 @@ import PricingFormModal from './PricingFormModal';
 import useOwners, { ownerName } from './useOwners';
 import Sticker from '../stickers/Sticker';
 import '../stickers/Sticker.css';
+import { useAuth } from '../../context/AuthContext';
 
 // Prints stickers for all of one owner's inventory items at once, using the
 // same Sticker component and print isolation as the single-item
@@ -40,6 +41,7 @@ async function fetchOwnerItems(ownerId) {
 }
 
 export default function BulkStickerModal({ initialOwner = '', onClose, onItemUpdated }) {
+  const { t } = useAuth();
   const { owners, loading: ownersLoading, error: ownersError } = useOwners();
   const [ownerId, setOwnerId] = useState(initialOwner);
   const [items, setItems] = useState([]);
@@ -95,11 +97,11 @@ export default function BulkStickerModal({ initialOwner = '', onClose, onItemUpd
 
   return (
     <>
-      <Modal title="Print Owner Stickers" onClose={onClose}>
+      <Modal title={t('stickerControls.bulkModal.title')} onClose={onClose}>
         <div className="form-field" style={{ maxWidth: 420 }}>
-          <label>Owner</label>
+          <label>{t('stickerControls.bulkModal.ownerLabel')}</label>
           <select value={ownerId} onChange={(e) => setOwnerId(e.target.value)} disabled={ownersLoading}>
-            <option value="">{ownersLoading ? 'Loading owners...' : 'Select owner...'}</option>
+            <option value="">{ownersLoading ? t('stickerControls.bulkModal.loadingOwners') : t('stickerControls.bulkModal.selectOwner')}</option>
             {owners.map((o) => (
               <option key={o._id} value={o._id}>{ownerName(o)} ({o.customerId})</option>
             ))}
@@ -107,39 +109,39 @@ export default function BulkStickerModal({ initialOwner = '', onClose, onItemUpd
         </div>
         {ownersError && <div className="form-error">{ownersError}</div>}
         {error && <div className="form-error">{error}</div>}
-        {loading && <p>Loading items...</p>}
+        {loading && <p>{t('stickerControls.bulkModal.loadingItems')}</p>}
 
-        {ownerId && !loading && !error && items.length === 0 && <p>This owner has no inventory items.</p>}
+        {ownerId && !loading && !error && items.length === 0 && <p>{t('stickerControls.bulkModal.noItems')}</p>}
 
         {items.length > 0 && (
           <>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '12px 0 8px', flexWrap: 'wrap' }}>
-              <button type="button" className="btn btn-sm btn-secondary" onClick={() => setSelected(new Set(items.map((i) => i._id)))}>Select all</button>
-              <button type="button" className="btn btn-sm btn-secondary" onClick={() => setSelected(new Set())}>Select none</button>
+              <button type="button" className="btn btn-sm btn-secondary" onClick={() => setSelected(new Set(items.map((i) => i._id)))}>{t('stickerControls.bulkModal.selectAll')}</button>
+              <button type="button" className="btn btn-sm btn-secondary" onClick={() => setSelected(new Set())}>{t('stickerControls.bulkModal.selectNone')}</button>
               <span data-testid="bulk-summary" style={{ fontSize: 13, color: 'var(--color-text-muted)' }}>
-                {chosen.length} of {items.length} items selected · {totalStickers} sticker{totalStickers === 1 ? '' : 's'}
+                {t(totalStickers === 1 ? 'stickerControls.bulkModal.summary' : 'stickerControls.bulkModal.summaryPlural', { chosen: chosen.length, total: items.length, count: totalStickers })}
               </span>
             </div>
 
             <div style={{ maxHeight: '45vh', overflowY: 'auto' }}>
               <table className="data-table">
                 <thead>
-                  <tr><th /><th>Item ID</th><th>Name</th><th>MRP</th><th>HR Mart Price</th><th>Copies</th></tr>
+                  <tr><th /><th>{t('stickerControls.bulkModal.col.itemId')}</th><th>{t('stickerControls.bulkModal.col.name')}</th><th>{t('stickerControls.bulkModal.col.mrp')}</th><th>{t('stickerControls.bulkModal.col.hrMartPrice')}</th><th>{t('stickerControls.bulkModal.col.copies')}</th></tr>
                 </thead>
                 <tbody>
                   {items.map((i) => (
                     <tr key={i._id} data-item-id={i.itemId}>
-                      <td><input type="checkbox" aria-label={`Select ${i.itemId}`} checked={selected.has(i._id)} onChange={() => toggle(i._id)} /></td>
+                      <td><input type="checkbox" aria-label={t('stickerControls.bulkModal.selectAriaLabel', { id: i.itemId })} checked={selected.has(i._id)} onChange={() => toggle(i._id)} /></td>
                       <td style={{ whiteSpace: 'nowrap' }}>{i.itemId}</td>
                       <td>{i.name}</td>
-                      <td style={{ whiteSpace: 'nowrap' }}>{i.mrp == null ? <span style={{ color: 'var(--color-danger)' }}>Not set</span> : formatCurrency(i.mrp)}</td>
-                      <td style={{ whiteSpace: 'nowrap' }}>{i.hrMartPrice == null ? <span style={{ color: 'var(--color-danger)' }}>Not set</span> : formatCurrency(i.hrMartPrice)}</td>
+                      <td style={{ whiteSpace: 'nowrap' }}>{i.mrp == null ? <span style={{ color: 'var(--color-danger)' }}>{t('stickerControls.bulkModal.notSet')}</span> : formatCurrency(i.mrp)}</td>
+                      <td style={{ whiteSpace: 'nowrap' }}>{i.hrMartPrice == null ? <span style={{ color: 'var(--color-danger)' }}>{t('stickerControls.bulkModal.notSet')}</span> : formatCurrency(i.hrMartPrice)}</td>
                       <td>
                         <input
                           type="number"
                           min="1"
                           max={MAX_COPIES_PER_ITEM}
-                          aria-label={`Copies of ${i.itemId}`}
+                          aria-label={t('stickerControls.bulkModal.copiesAriaLabel', { id: i.itemId })}
                           value={copies[i._id] || 1}
                           onChange={(e) => setItemCopies(i._id, e.target.value)}
                           style={{ width: 64 }}
@@ -153,13 +155,12 @@ export default function BulkStickerModal({ initialOwner = '', onClose, onItemUpd
 
             {missing.length > 0 && (
               <div className="form-error" data-testid="bulk-missing" style={{ marginTop: 12 }}>
-                {missing.length} selected item{missing.length === 1 ? ' needs' : 's need'} pricing before printing. Set
-                both MRP and HR Mart Price, or deselect {missing.length === 1 ? 'it' : 'them'}:
+                {t(missing.length === 1 ? 'stickerControls.bulkModal.missingSingular' : 'stickerControls.bulkModal.missingPlural', { count: missing.length })}
                 <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
                   {missing.map((i) => (
                     <li key={i._id}>
                       {i.itemId} - {i.name}{' '}
-                      <button type="button" className="btn btn-sm btn-primary" onClick={() => setPricingItem(i)}>Edit Pricing</button>
+                      <button type="button" className="btn btn-sm btn-primary" onClick={() => setPricingItem(i)}>{t('stickerControls.printModal.editPricing')}</button>
                     </li>
                   ))}
                 </ul>
@@ -167,17 +168,16 @@ export default function BulkStickerModal({ initialOwner = '', onClose, onItemUpd
             )}
             {overCap && (
               <div className="form-error" data-testid="bulk-overcap" style={{ marginTop: 12 }}>
-                {totalStickers} stickers selected - at most {MAX_STICKERS} can be printed at once. Reduce the copies or
-                deselect some items.
+                {t('stickerControls.bulkModal.overCap', { count: totalStickers, max: MAX_STICKERS })}
               </div>
             )}
           </>
         )}
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
-          <button type="button" className="btn btn-secondary" onClick={onClose}>Close</button>
+          <button type="button" className="btn btn-secondary" onClick={onClose}>{t('common.close')}</button>
           <button type="button" className="btn btn-primary" onClick={handlePrint} disabled={!canPrint}>
-            Print {totalStickers} Sticker{totalStickers === 1 ? '' : 's'}
+            {t(totalStickers === 1 ? 'stickerControls.printModal.printSticker' : 'stickerControls.printModal.printStickers', { count: totalStickers })}
           </button>
         </div>
       </Modal>
@@ -200,7 +200,7 @@ export default function BulkStickerModal({ initialOwner = '', onClose, onItemUpd
       {canPrint && (
         <div className="sticker-print-root">
           {chosen.flatMap((i) => Array.from({ length: copies[i._id] || 1 }, (_, n) => (
-            <Sticker key={`${i._id}-${n}`} row={{ productId: i.itemId, mrp: i.mrp, hrMartPrice: i.hrMartPrice }} />
+            <Sticker key={`${i._id}-${n}`} row={{ productId: i.itemId, mrp: i.mrp, hrMartPrice: i.hrMartPrice, qrCodeUrl: i.qrCodeUrl }} />
           )))}
         </div>
       )}

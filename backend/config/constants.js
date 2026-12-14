@@ -10,12 +10,13 @@ const ROLES = {
   ACCOUNTS: 'Accounts',
   SALES_MANAGER: 'Sales/Buyer Manager',
   OWNER_APPROVER: 'Owner/Approver',
+  SALES_AGENT: 'Sales Agent',
 };
 
 const ALL_ROLES = Object.values(ROLES);
 
-// Roles allowed to approve a sale proposal on behalf of an owner.
-const APPROVAL_ROLES = [ROLES.OWNER_APPROVER, ROLES.ADMIN];
+// Roles allowed to view and decide the approval queue on behalf of an owner.
+const APPROVAL_ROLES = [ROLES.OWNER_APPROVER, ROLES.WAREHOUSE_MANAGER, ROLES.ADMIN];
 
 // Roles allowed to view each group of reports (and the matching dashboard
 // figures). Based on who manages the underlying data, plus Owner/Approver
@@ -61,6 +62,12 @@ const ITEM_STATUS_TRANSITIONS = {
   Closed: [],
 };
 
+// A sale that has gone all the way through: used to hide these items from
+// the default active Inventory List (opt-in via ?excludeCompleted=true -
+// see itemController.js's buildItemFilter) without changing ITEM_STATUS or
+// any existing transition/filter behavior.
+const COMPLETED_ITEM_STATUSES = ['Sold', 'Dispatch Pending', 'Dispatched', 'Closed'];
+
 const EXPENSE_CATEGORIES = [
   'Warehouse Rental',
   'Refurbishment',
@@ -82,9 +89,17 @@ const CUSTOMER_TYPES = ['Individual Owner', 'Business Owner', 'Buyer', 'Vendor']
 // A Sales Inquiry is a general lead/prospect inquiry - it may or may not
 // already be tied to a registered Buyer record (see models/SalesInquiry.js).
 const SALES_INQUIRY_SOURCE = ['Website', 'Phone', 'Walk-in', 'Email', 'Referral', 'Other'];
-const SALES_INQUIRY_STATUS = ['New', 'Contacted', 'Qualified', 'Converted', 'Closed', 'Lost'];
+// 'Waiting for Stock' and 'Newly Available' added for the Lead-to-Stock
+// Availability Alert feature - appended, not inserted, so existing stored
+// values and array-index assumptions elsewhere are unaffected.
+const SALES_INQUIRY_STATUS = ['New', 'Contacted', 'Qualified', 'Converted', 'Closed', 'Lost', 'Waiting for Stock', 'Newly Available'];
 const INQUIRY_PRIORITY = ['Low', 'Medium', 'High'];
 const BUYER_ENQUIRY_STATUS = ['Open', 'Negotiating', 'Converted', 'Closed'];
+
+// Lead-to-Stock Availability Alert feature (Phase A onward).
+const STOCK_MATCH_TYPES = ['Strict', 'Flexible'];
+const FOLLOW_UP_OUTCOMES = ['Contacted', 'Interested', 'Not Interested', 'Follow-up Required', 'Converted to Sale'];
+const WHATSAPP_ALERT_STATUS = ['NotSent', 'DemoSent', 'Sent', 'Failed'];
 
 // Default configurable business rules (see Settings model for live values).
 const DEFAULT_SETTINGS = {
@@ -110,6 +125,87 @@ const DEFAULT_SETTINGS = {
   companyGstin: '',
   companyPhone: '',
   companyEmail: '',
+  customerSupportPhone: '',
+};
+
+// Roles allowed to READ each category of company settings (Task 4 - Company
+// Settings Access Control). Admin always sees every field regardless of this
+// map; PUT /api/settings stays Admin-only for every category (see
+// settingsRoutes.js) - this map only governs what GET returns to other roles.
+const SETTINGS_ACCESS = {
+  company: [ROLES.ADMIN], // sensitive - never exposed to any other role
+  rental: [ROLES.ADMIN, ROLES.WAREHOUSE_MANAGER, ROLES.ACCOUNTS, ROLES.OWNER_APPROVER],
+  tax: [ROLES.ADMIN, ROLES.ACCOUNTS, ROLES.SALES_MANAGER, ROLES.OWNER_APPROVER],
+  numbering: [ROLES.ADMIN, ROLES.WAREHOUSE_MANAGER, ROLES.ACCOUNTS, ROLES.SALES_MANAGER],
+};
+
+// Maps each Settings model field to the SETTINGS_ACCESS category that
+// governs who may read it.
+// Phase D-2: the dynamic Role x Module permission matrix. Sales Agent is
+// deliberately excluded (Decision A) - its access stays governed solely by
+// SALES_AGENT_ALLOWED_BASE_PATHS and the Agent Portal's own self-scoping,
+// never by this matrix. Financial/recovery/approval/auth/user-management/
+// settings/upload/report/dashboard routes are deliberately excluded too
+// (Decision B) - they keep their existing hardcoded authorize() calls,
+// completely untouched. The 11 modules below and their current, re-derived
+// hardcoded role sets become this matrix's seed data - see
+// scripts/seedRolePermissions.js.
+const PERMISSION_ROLES = ALL_ROLES.filter((r) => r !== ROLES.SALES_AGENT);
+
+const PERMISSION_MODULES = [
+  'customers',
+  'buyers',
+  'buyerEnquiries', // deliberately separate from 'buyers' - Decision D
+  'salesAgents',
+  'items',
+  'warehouseLocations',
+  'expenses',
+  'refurbishment',
+  'saleProposals',
+  'salesInquiries',
+  'dispatch',
+  // Added for Permanent Invoice Delete only - no other invoice route is
+  // governed by this module; create/edit/singleDelete/restore on its own
+  // module entry below exist purely for Admin's Manage Permissions UI and
+  // are otherwise unused.
+  'invoices',
+  // Owner Space Rent Management, Phase 1a. 'create' governs both space
+  // records and rent payments; 'singleDelete' governs voiding a rent
+  // payment (same slot convention as every other void/archive action in
+  // this matrix). No bulkDelete/restore meaning exists for this module.
+  'ownerRent',
+];
+
+const PERMISSION_ACTIONS = ['view', 'create', 'edit', 'singleDelete', 'bulkDelete', 'restore'];
+
+// Page sizes the invoice PDF endpoint accepts (Phase G). 'a4' is the
+// default when the query param is omitted; any other value is a 400, never
+// silently coerced.
+const INVOICE_PDF_FORMATS = ['a4', 'a5'];
+
+const SETTINGS_FIELD_CATEGORIES = {
+  companyName: 'company',
+  companyAddress: 'company',
+  companyGstin: 'company',
+  companyPhone: 'company',
+  companyEmail: 'company',
+  companyLogoUrl: 'company',
+  // Phase G: Invoice Branding - all in the same Admin-only 'company'
+  // category as the fields above, so no new access-control logic is needed.
+  companyPan: 'company',
+  bankDetails: 'company',
+  upiQrUrl: 'company',
+  authorizedSignatureUrl: 'company',
+  invoiceTermsAndConditions: 'company',
+  invoiceFooterText: 'company',
+  defaultRatePerSqFtPerMonth: 'rental',
+  rentalDaysPerMonth: 'rental',
+  defaultGstPercent: 'tax',
+  defaultCommissionPercent: 'tax',
+  defaultCommissionType: 'tax',
+  invoicePrefix: 'numbering',
+  quotationPrefix: 'numbering',
+  dispatchNotePrefix: 'numbering',
 };
 
 module.exports = {
@@ -117,8 +213,11 @@ module.exports = {
   ALL_ROLES,
   APPROVAL_ROLES,
   REPORT_ACCESS,
+  SETTINGS_ACCESS,
+  SETTINGS_FIELD_CATEGORIES,
   ITEM_STATUS,
   ITEM_STATUS_TRANSITIONS,
+  COMPLETED_ITEM_STATUSES,
   EXPENSE_CATEGORIES,
   PAYMENT_STATUS,
   PAYMENT_DIRECTION,
@@ -129,4 +228,11 @@ module.exports = {
   INQUIRY_PRIORITY,
   BUYER_ENQUIRY_STATUS,
   DEFAULT_SETTINGS,
+  PERMISSION_ROLES,
+  PERMISSION_MODULES,
+  PERMISSION_ACTIONS,
+  STOCK_MATCH_TYPES,
+  FOLLOW_UP_OUTCOMES,
+  WHATSAPP_ALERT_STATUS,
+  INVOICE_PDF_FORMATS,
 };

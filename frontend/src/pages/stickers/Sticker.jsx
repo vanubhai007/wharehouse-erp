@@ -4,10 +4,12 @@ import { formatCurrency } from '../../utils/format';
 // Pure presentational sticker, sized exactly 80mm x 40mm by Sticker.css.
 // Three lines - Product ID, MRP, HR Mart Price - each a label and a value.
 // `row` fields are mapped 1:1 and only from their own named field -
-// productId, mrp and hrMartPrice are never cross-wired. No QR code or other
-// scannable element is printed. Used by PrintStickerModal.jsx (inline sticker
-// printing from the Inventory module - there is no separate Sticker
-// Generator page).
+// productId, mrp and hrMartPrice are never cross-wired. When `row.qrCodeUrl`
+// is present (the item's own QR code, already generated at item creation -
+// see backend/services/qrService.js - never a new one generated here), it
+// is printed alongside the price lines; otherwise the sticker prints exactly
+// as before. Used by PrintStickerModal.jsx (inline sticker printing from the
+// Inventory module - there is no separate Sticker Generator page).
 //
 // mrp/hrMartPrice may legitimately be null here (the on-screen preview is
 // shown even before an item has pricing, so the user can see what is
@@ -44,14 +46,17 @@ export default function Sticker({ row }) {
   }, [row.productId, row.mrp, row.hrMartPrice]);
 
   return (
-    <div className="sticker" ref={ref}>
-      <div className="sticker-label">Product ID</div>
-      <div className="sticker-value sticker-value-id">{row.productId}</div>
-      <div className="sticker-label">MRP</div>
-      <div className="sticker-value sticker-value-mrp">{priceOrNotSet(row.mrp)}</div>
-      <div className="sticker-rule" aria-hidden="true" />
-      <div className="sticker-label">HR Mart Price</div>
-      <div className="sticker-value sticker-value-hr">{priceOrNotSet(row.hrMartPrice)}</div>
+    <div className="sticker">
+      <div className="sticker-info" ref={ref}>
+        <div className="sticker-label">Product ID</div>
+        <div className="sticker-value sticker-value-id">{row.productId}</div>
+        <div className="sticker-label">MRP</div>
+        <div className="sticker-value sticker-value-mrp">{priceOrNotSet(row.mrp)}</div>
+        <div className="sticker-rule" aria-hidden="true" />
+        <div className="sticker-label">HR Mart Price</div>
+        <div className="sticker-value sticker-value-hr">{priceOrNotSet(row.hrMartPrice)}</div>
+      </div>
+      {row.qrCodeUrl && <img className="sticker-qr" src={row.qrCodeUrl} alt={`QR code for ${row.productId}`} />}
     </div>
   );
 }

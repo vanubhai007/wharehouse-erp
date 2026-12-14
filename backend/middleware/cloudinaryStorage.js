@@ -4,6 +4,19 @@ const { SIGNATURE_BYTES, detectFileType } = require('../utils/fileSignature');
 
 const resourceTypeFor = (mimetype) => (mimetype === 'application/pdf' ? 'raw' : 'image');
 
+// Item Photo Management (Phase B): resize/compress item photos only.
+// crop:'limit' shrinks an image down to fit within 1600x1600 while
+// preserving aspect ratio, and never upscales a smaller image. quality:
+// 'auto' and fetch_format:'auto' let Cloudinary pick the best compression/
+// format per viewer. Scoped to the 'items' folder and image resource type
+// only - every other folder (expenses, customers, payments, refurbishment,
+// documents, raw/PDF uploads anywhere) is completely unaffected.
+const ITEMS_IMAGE_TRANSFORMATION = [{ width: 1600, height: 1600, crop: 'limit', quality: 'auto', fetch_format: 'auto' }];
+
+function transformationFor(uploadFolder, resourceType) {
+  return uploadFolder === 'items' && resourceType === 'image' ? ITEMS_IMAGE_TRANSFORMATION : undefined;
+}
+
 // A minimal multer storage engine for Cloudinary v2 (the official
 // multer-storage-cloudinary package only supports the Cloudinary v1 SDK as
 // a peer dependency, which conflicts with cloudinary@^2). Streams each
@@ -40,7 +53,11 @@ class CloudinaryStorage {
         return cb(ApiError.badRequest(`File content does not match its declared type (${file.mimetype}): ${file.originalname}`));
       }
 
-      const uploadStream = cloudinary.uploader.upload_stream({ folder, resource_type: resourceType }, (error, result) => {
+      const uploadOptions = { folder, resource_type: resourceType };
+      const transformation = transformationFor(req.uploadFolder, resourceType);
+      if (transformation) uploadOptions.transformation = transformation;
+
+      const uploadStream = cloudinary.uploader.upload_stream(uploadOptions, (error, result) => {
         if (error) return cb(error);
         cb(null, {
           path: result.secure_url,

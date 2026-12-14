@@ -1,5 +1,8 @@
 const request = require('supertest');
-const { startTestDb, stopTestDb } = require('./testUtils');
+// Phase H: now also creates a Sales Agent in beforeAll (POST
+// /api/sales-agents uses a transaction), so this file needs the
+// replica-set-backed harness, not the plain standalone one.
+const { startTestDb, stopTestDb } = require('./testUtilsTransactional');
 const { ROLES, ALL_ROLES } = require('../config/constants');
 
 // Only the cloud name is needed for link validation; no real credentials are set.
@@ -28,7 +31,7 @@ beforeAll(async () => {
   Refurbishment = require('../models/Refurbishment');
 
   await request(app).post('/api/auth/register').send({ name: 'Admin', email: 'admin@refurb.com', password: 'AdminPass123', role: ROLES.ADMIN });
-  for (const role of ALL_ROLES) {
+  for (const role of ALL_ROLES.filter((r) => r !== ROLES.SALES_AGENT)) {
     const email = role === ROLES.ADMIN ? 'admin@refurb.com' : `${role.replace(/[^a-z]/gi, '').toLowerCase()}@refurb.com`;
     const password = role === ROLES.ADMIN ? 'AdminPass123' : 'RolePass123';
     if (role !== ROLES.ADMIN) {
@@ -38,6 +41,16 @@ beforeAll(async () => {
     tokens[role] = login.body.data.token;
     userIds[role] = login.body.data.user._id;
   }
+
+  // Phase H: Sales Agent accounts are created exclusively via
+  // /api/sales-agents now (POST /api/users rejects role 'Sales Agent').
+  const agent = await request(app)
+    .post('/api/sales-agents')
+    .set('Authorization', `Bearer ${tokens[ROLES.ADMIN]}`)
+    .send({ name: 'Sales Agent', email: 'salesagent@refurb.com', password: 'RolePass123', commissionPercent: 10 });
+  const agentLogin = await request(app).post('/api/auth/login').send({ agentId: agent.body.data.agentId, password: 'RolePass123' });
+  tokens[ROLES.SALES_AGENT] = agentLogin.body.data.token;
+  userIds[ROLES.SALES_AGENT] = agentLogin.body.data.user._id;
 }, 60000);
 
 afterAll(async () => {

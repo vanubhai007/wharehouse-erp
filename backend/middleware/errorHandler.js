@@ -1,4 +1,5 @@
 const ApiError = require('../utils/ApiError');
+const { translate } = require('../i18n/messages');
 
 // Mirrors MAX_FILE_SIZE_MB in middleware/upload.js (not imported, to keep the
 // error handler free of the upload/Cloudinary module's side effects).
@@ -15,7 +16,6 @@ function errorHandler(err, req, res, next) { // eslint-disable-line no-unused-va
   let details = err.details || null;
 
   if (err.name === 'ValidationError') {
-    // Mongoose validation error
     statusCode = 400;
     message = 'Validation failed';
     details = Object.values(err.errors).map((e) => e.message);
@@ -39,6 +39,20 @@ function errorHandler(err, req, res, next) { // eslint-disable-line no-unused-va
 
   if (statusCode === 500) {
     console.error(err);
+  }
+
+  // Phase D-5A: translated only for an authenticated requester who has
+  // explicitly set languagePreference to 'hi'/'gu' - every other case
+  // (unauthenticated, or the 'en' default) returns `message`/`details`
+  // completely unchanged, so existing behavior and tests are unaffected.
+  const lang = req.user?.languagePreference;
+  message = translate(message, lang);
+  if (Array.isArray(details)) {
+    details = details.map((d) => {
+      if (typeof d === 'string') return translate(d, lang);
+      if (d && typeof d.message === 'string') return { ...d, message: translate(d.message, lang) };
+      return d;
+    });
   }
 
   res.status(statusCode).json({

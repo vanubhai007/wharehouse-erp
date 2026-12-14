@@ -3,13 +3,15 @@ import Modal from '../../components/common/Modal';
 import PricingFormModal from './PricingFormModal';
 import Sticker from '../stickers/Sticker';
 import '../stickers/Sticker.css';
+import { useAuth } from '../../context/AuthContext';
 
 // Prints a sticker for an EXISTING inventory item only - there is no
 // separate Sticker Generator page. Every printed field (Product ID, MRP,
-// HR Mart Price) is read live from the item record, never typed or
-// invented here. The sticker carries no QR code; the item's own QR
-// (item.qrCodeUrl) stays available on the item detail page.
+// HR Mart Price, QR code) is read live from the item record, never typed or
+// invented here - the QR code is the item's existing one (item.qrCodeUrl,
+// generated once at item creation), not a new one generated for printing.
 export default function PrintStickerModal({ item, onClose, onItemUpdated }) {
+  const { t } = useAuth();
   const [localItem, setLocalItem] = useState(item);
   const [copies, setCopies] = useState(1);
   const [pricingModal, setPricingModal] = useState(false);
@@ -22,6 +24,7 @@ export default function PrintStickerModal({ item, onClose, onItemUpdated }) {
     productId: localItem.itemId,
     mrp: localItem.mrp,
     hrMartPrice: localItem.hrMartPrice,
+    qrCodeUrl: localItem.qrCodeUrl,
   };
 
   function handlePrint() {
@@ -31,28 +34,27 @@ export default function PrintStickerModal({ item, onClose, onItemUpdated }) {
 
   return (
     <>
-      <Modal title={`Print Sticker — ${localItem.itemId}`} onClose={onClose}>
+      <Modal title={t('stickerControls.printModal.title', { itemId: localItem.itemId })} onClose={onClose}>
         <p style={{ color: 'var(--color-text-muted)', marginTop: 0, fontSize: 13 }}>
-          Uses this item's saved Product ID, MRP and HR Mart Price. To change these values, edit the item - not
-          the sticker.
+          {t('stickerControls.printModal.hint')}
         </p>
 
         {missingPrice && (
           <div className="form-error" style={{ marginBottom: 14 }}>
             {missingMrp && missingHrPrice
-              ? 'This item has no MRP or HR Mart Price saved yet.'
+              ? t('stickerControls.printModal.missingBoth')
               : missingMrp
-              ? 'This item has no MRP saved yet.'
-              : 'This item has no HR Mart Price saved yet.'}{' '}
-            Printing is blocked until both prices are set.{' '}
+              ? t('stickerControls.printModal.missingMrp')
+              : t('stickerControls.printModal.missingHrPrice')}{' '}
+            {t('stickerControls.printModal.printingBlocked')}{' '}
             <button type="button" className="btn btn-sm btn-primary" onClick={() => setPricingModal(true)}>
-              Edit Pricing
+              {t('stickerControls.printModal.editPricing')}
             </button>
           </div>
         )}
 
         <div className="form-field" style={{ maxWidth: 180 }}>
-          <label>Number of Copies</label>
+          <label>{t('stickerControls.printModal.numberOfCopies')}</label>
           <input
             type="number"
             min="1"
@@ -62,7 +64,7 @@ export default function PrintStickerModal({ item, onClose, onItemUpdated }) {
         </div>
 
         <p style={{ fontSize: 12, color: 'var(--color-text-muted)', marginBottom: 6 }}>
-          Preview (true 80mm × 40mm physical size):
+          {t('stickerControls.printModal.previewLabel')}
         </p>
         <div className="sticker-modal-preview">
           <Sticker row={row} />
@@ -70,10 +72,10 @@ export default function PrintStickerModal({ item, onClose, onItemUpdated }) {
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
           <button type="button" className="btn btn-secondary" onClick={onClose}>
-            Close
+            {t('common.close')}
           </button>
           <button type="button" className="btn btn-primary" onClick={handlePrint} disabled={missingPrice}>
-            Print {copies} Sticker{copies > 1 ? 's' : ''}
+            {t(copies > 1 ? 'stickerControls.printModal.printStickers' : 'stickerControls.printModal.printSticker', { count: copies })}
           </button>
         </div>
       </Modal>

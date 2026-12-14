@@ -1,6 +1,9 @@
 const request = require('supertest');
 const multer = require('multer');
-const { startTestDb, stopTestDb } = require('./testUtils');
+// Phase H: now also creates a Sales Agent in beforeAll (POST
+// /api/sales-agents uses a transaction), so this file needs the
+// replica-set-backed harness, not the plain standalone one.
+const { startTestDb, stopTestDb } = require('./testUtilsTransactional');
 const { ROLES, ALL_ROLES } = require('../config/constants');
 const { detectFileType } = require('../utils/fileSignature');
 const { errorHandler } = require('../middleware/errorHandler');
@@ -68,7 +71,7 @@ beforeAll(async () => {
   const adminLogin = await request(app).post('/api/auth/login').send({ email: 'admin@uploads.com', password: 'AdminPass123' });
   tokens[ROLES.ADMIN] = adminLogin.body.data.token;
 
-  for (const role of ALL_ROLES.filter((r) => r !== ROLES.ADMIN)) {
+  for (const role of ALL_ROLES.filter((r) => r !== ROLES.ADMIN && r !== ROLES.SALES_AGENT)) {
     const email = `${role.replace(/[^a-z]/gi, '').toLowerCase()}@uploads.com`;
     await request(app)
       .post('/api/users')
@@ -77,6 +80,17 @@ beforeAll(async () => {
     const login = await request(app).post('/api/auth/login').send({ email, password: 'RolePass123' });
     tokens[role] = login.body.data.token;
   }
+
+  // Phase H: Sales Agent accounts are created exclusively via
+  // /api/sales-agents (POST /api/users now rejects role 'Sales Agent') -
+  // still needed here as a genuine, working token so the "every other
+  // folder/role is rejected" assertions below are meaningful.
+  const agent = await request(app)
+    .post('/api/sales-agents')
+    .set('Authorization', `Bearer ${tokens[ROLES.ADMIN]}`)
+    .send({ name: 'Sales Agent', email: 'salesagent@uploads.com', password: 'RolePass123', commissionPercent: 10 });
+  const agentLogin = await request(app).post('/api/auth/login').send({ agentId: agent.body.data.agentId, password: 'RolePass123' });
+  tokens[ROLES.SALES_AGENT] = agentLogin.body.data.token;
 }, 60000);
 
 afterAll(async () => {

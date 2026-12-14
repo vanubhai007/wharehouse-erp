@@ -41,19 +41,27 @@
 
 .sidebar-link {
   display: flex;
-  align-items: center;
+  /* Phase D-6A: flex-start (not center) so a translated label that wraps to
+     a second line keeps the icon aligned with the first line, instead of
+     centering the icon against the whole two-line block. Identical result
+     to center for every label that still fits on one line. */
+  align-items: flex-start;
   gap: 10px;
   padding: 10px 14px;
   border-radius: var(--radius);
   color: #c7d2ea;
   font-size: 14px;
   font-weight: 500;
+  line-height: 1.3;
   border-left: 3px solid transparent;
   transition: background 0.12s ease, color 0.12s ease;
+  /* A long Hindi/Gujarati label wraps inside the sidebar's fixed width
+     instead of overflowing it. */
+  overflow-wrap: break-word;
 }
 .sidebar-link:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
 .sidebar-link.active { background: rgba(26, 115, 232, 0.22); color: #fff; border-left-color: var(--color-accent); font-weight: 600; }
-.sidebar-icon { width: 18px; text-align: center; }
+.sidebar-icon { width: 18px; text-align: center; flex-shrink: 0; }
 
 .main-area { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 
@@ -96,7 +104,7 @@
 .profile-menu-btn { display: flex; align-items: center; gap: 8px; background: none; border: none; }
 .avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--color-primary); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px; }
 
-.dropdown { position: absolute; right: 0; top: 46px; background: #fff; border: 1px solid var(--color-border); border-radius: var(--radius); box-shadow: var(--shadow-md); min-width: 200px; z-index: 60; }
+.dropdown { position: absolute; right: 0; top: 46px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius); box-shadow: var(--shadow-md); min-width: 200px; z-index: 60; }
 .dropdown-item { display: block; width: 100%; text-align: left; padding: 10px 14px; background: none; border: none; font-size: 13px; }
 .dropdown-item:hover, .dropdown-item:focus-visible { background: var(--color-bg); }
 
@@ -113,9 +121,36 @@
 
 .menu-toggle { display: none; background: none; border: none; font-size: 20px; }
 
+/* Phase D-6C: hidden by default (desktop/tablet); shown only <768px, where
+   topbar-controls-desktop (the same controls, in the topbar row) hides
+   instead - see the 768px block below. */
+.topbar-controls-mobile { display: none; }
+
 @media (max-width: 900px) {
   .sidebar { position: fixed; height: 100vh; transform: translateX(-100%); }
   .sidebar.open { transform: translateX(0); }
   .menu-toggle { display: inline-flex; }
   .topbar-search { display: none; }
+}
+
+/* Phase D-6C: tablet band (768-1024px) - compact spacing only, same
+   controls, same single row, nothing moved or hidden yet. */
+@media (max-width: 1024px) {
+  .topbar { padding: 0 14px; gap: 10px; }
+  .topbar-right { gap: 10px; }
+}
+
+/* Phase D-6C: mobile - language selector and theme toggle move out of the
+   topbar row and into the profile dropdown (topbar-controls-mobile, added
+   in Topbar.jsx) so the row never has to fit search+language+theme+
+   notifications+avatar at once. Notifications and the profile avatar stay
+   exactly where they are; nothing is removed, only relocated. */
+@media (max-width: 768px) {
+  .topbar { padding: 0 12px; gap: 8px; }
+  .topbar-controls-desktop { display: none; }
+  .topbar-controls-mobile { display: block; }
+  .topbar-right { gap: 10px; }
+  /* Comfortable touch targets on narrow screens. */
+  .topbar-icon-btn { font-size: 20px; padding: 4px; }
+  .avatar { width: 36px; height: 36px; }
 }

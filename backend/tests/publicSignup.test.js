@@ -351,6 +351,23 @@ describe('sign-in rules and Admin approval', () => {
     expect((await stored(email)).approvalStatus).toBe('pending');
   });
 
+  // Bug fix regression: createUser/updateUser both reject role 'Sales
+  // Agent' (it must only ever be created via POST /sales-agents, which
+  // also creates the matching SalesAgent document) - approveUser was
+  // missing this same check, so a public signup could be approved straight
+  // into an orphaned 'Sales Agent'-role User with no SalesAgent record.
+  test("approving a public signup with role 'Sales Agent' is rejected, same as createUser/updateUser", async () => {
+    const email = 'wants-agent-role@signup.test';
+    await signupAndGetCode(email, 'AgentRolePass123');
+    await verify({ email, code: lastCodeFor(email), password: 'AgentRolePass123' });
+    const user = await stored(email);
+
+    const res = await request(app).post(`/api/users/${user._id}/approve`).set('Authorization', `Bearer ${adminToken}`).send({ role: ROLES.SALES_AGENT });
+    expect(res.status).toBe(400);
+    expect((await stored(email)).approvalStatus).toBe('pending');
+    expect((await stored(email)).role).not.toBe(ROLES.SALES_AGENT);
+  });
+
   test('a rejected sign-up cannot sign in', async () => {
     const email = 'rejected@signup.test';
     const code = await signupAndGetCode(email, 'RejectedPass1');

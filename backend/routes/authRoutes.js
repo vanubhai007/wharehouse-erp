@@ -15,9 +15,11 @@ const {
   registerValidator,
   forgotPasswordValidator,
   resetPasswordValidator,
+  changePasswordValidator,
   signupValidator,
   verifyEmailValidator,
   resendVerificationValidator,
+  preferencesValidator,
 } = require('../validators/authValidators');
 
 const router = express.Router();
@@ -31,6 +33,13 @@ router.post('/resend-verification', resendVerificationLimiter, resendVerificatio
 router.post('/login', loginLimiter, loginValidator, validate, ctrl.login);
 router.post('/logout', protect, ctrl.logout);
 router.get('/me', protect, ctrl.me);
+// Phase H: self-service change - allowed even while mustChangePassword is
+// true (see middleware/auth.js's own allowlist for this exact path).
+router.post('/change-password', protect, changePasswordValidator, validate, ctrl.changePassword);
+// Phase D-1B: any authenticated role, including Sales Agent (already
+// allowlisted for the whole /api/auth base path) - no authorize() role
+// gate, identical access level to /me above.
+router.put('/preferences', protect, preferencesValidator, validate, ctrl.updatePreferences);
 router.post('/forgot-password', forgotPasswordIpLimiter, forgotPasswordValidator, validate, ctrl.forgotPassword);
 router.post('/reset-password/:token', resetPasswordValidator, validate, ctrl.resetPassword);
 

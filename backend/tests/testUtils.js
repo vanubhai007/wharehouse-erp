@@ -8,6 +8,21 @@ process.env.JWT_EXPIRES_IN = '1h';
 
 let mongod;
 
+// Phase D-2: every fresh test database needs the exact same RolePermission
+// data the real seed script (scripts/seedRolePermissions.js) would create,
+// so every existing test for a now-migrated route keeps seeing byte-
+// identical behavior without that test file needing to know this concept
+// exists. Reuses the real seed script's own role-building logic rather
+// than duplicating the matrix a third time.
+async function seedRolePermissionsForTests() {
+  const RolePermission = require('../models/RolePermission');
+  const { PERMISSION_ROLES } = require('../config/constants');
+  const { buildModulesForRole } = require('../scripts/seedRolePermissions');
+  await RolePermission.insertMany(
+    PERMISSION_ROLES.map((role) => ({ role, modules: buildModulesForRole(role) }))
+  );
+}
+
 async function startTestDb() {
   try {
     mongod = await MongoMemoryServer.create();
@@ -20,6 +35,7 @@ async function startTestDb() {
   }
   const uri = mongod.getUri();
   await mongoose.connect(uri, { dbName: 'hrwarehouse_test' });
+  await seedRolePermissionsForTests();
 }
 
 async function stopTestDb() {

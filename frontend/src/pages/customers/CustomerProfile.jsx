@@ -6,15 +6,36 @@ import { LoadingState, ErrorState } from '../../components/common/States';
 import StatusBadge from '../../components/common/StatusBadge';
 import { formatCurrency, formatDate } from '../../utils/format';
 import { safeUrl } from '../../utils/safeUrl';
+import { useAuth } from '../../context/AuthContext';
+import OwnerRentTab from './OwnerRentTab';
 
-const TABS = ['Overview', 'Inventory', 'Expenses', 'Invoices', 'Settlements', 'Documents'];
+const TABS = ['Overview', 'Inventory', 'Expenses', 'Invoices', 'Settlements', 'SpaceRent', 'Documents'];
 
 export default function CustomerProfile() {
   const { id } = useParams();
+  const { t, can } = useAuth();
+  // Bug fix: every GET/POST under /owner-rent/* is gated by the dynamic
+  // authorizeModule('ownerRent', ...) permission matrix (deny-by-default -
+  // see routes/ownerRentRoutes.js), but the SpaceRent tab itself was shown
+  // to every role unconditionally, so a role without ownerRent.view saw an
+  // inline permission error inside the tab instead of the tab simply being
+  // absent.
+  const canViewOwnerRent = can('ownerRent', 'view');
+  const visibleTabs = TABS.filter((tabName) => tabName !== 'SpaceRent' || canViewOwnerRent);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState('Overview');
+
+  const TAB_LABELS = {
+    Overview: t('customers.profile.tabOverview'),
+    Inventory: t('customers.profile.tabInventory'),
+    Expenses: t('customers.profile.tabExpenses'),
+    Invoices: t('customers.profile.tabInvoices'),
+    Settlements: t('customers.profile.tabSettlements'),
+    SpaceRent: t('customers.profile.tabSpaceRent'),
+    Documents: t('customers.profile.tabDocuments'),
+  };
 
   function load() {
     setLoading(true);
@@ -40,44 +61,45 @@ export default function CustomerProfile() {
           <h1>{customer.businessName || customer.name}</h1>
           <p style={{ color: 'var(--color-text-muted)' }}>
             {customer.customerId} · {customer.customerType} · <StatusBadge status={customer.isActive ? 'Active' : 'Inactive'} />
-            {' '}· Created {formatDate(customer.createdAt)}
+            {' '}· {t('customers.profile.created')} {formatDate(customer.createdAt)}
           </p>
         </div>
       </div>
 
       <div className="stat-cards" style={{ marginBottom: 16 }}>
-        <div className="stat-card"><div className="label">Total Items</div><div className="value">{summary.totalItems}</div></div>
-        <div className="stat-card"><div className="label">Total Expenses</div><div className="value">{formatCurrency(summary.totalExpenses)}</div></div>
-        <div className="stat-card"><div className="label">Total Invoiced</div><div className="value">{formatCurrency(summary.totalInvoiced)}</div></div>
-        <div className="stat-card"><div className="label">Settled Payout</div><div className="value">{formatCurrency(summary.totalSettled)}</div></div>
-        <div className="stat-card"><div className="label">Pending Payout</div><div className="value">{formatCurrency(summary.totalPendingSettlement)}</div></div>
+        <div className="stat-card"><div className="label">{t('customers.profile.statTotalItems')}</div><div className="value">{summary.totalItems}</div></div>
+        <div className="stat-card"><div className="label">{t('customers.profile.statTotalExpenses')}</div><div className="value">{formatCurrency(summary.totalExpenses)}</div></div>
+        <div className="stat-card"><div className="label">{t('customers.profile.statTotalInvoiced')}</div><div className="value">{formatCurrency(summary.totalInvoiced)}</div></div>
+        <div className="stat-card"><div className="label">{t('customers.profile.statSettledPayout')}</div><div className="value">{formatCurrency(summary.totalSettled)}</div></div>
+        <div className="stat-card"><div className="label">{t('customers.profile.statPendingPayout')}</div><div className="value">{formatCurrency(summary.totalPendingSettlement)}</div></div>
       </div>
 
       <div className="tabs">
-        {TABS.map((t) => (
-          <button key={t} className={`tab-btn ${tab === t ? 'active' : ''}`} onClick={() => setTab(t)}>
-            {t}
+        {visibleTabs.map((tabName) => (
+          <button key={tabName} className={`tab-btn ${tab === tabName ? 'active' : ''}`} onClick={() => setTab(tabName)}>
+            {TAB_LABELS[tabName]}
           </button>
         ))}
       </div>
 
       {tab === 'Overview' && (
         <div className="card form-grid">
-          <div><strong>Phone:</strong> {customer.phone}</div>
-          <div><strong>Email:</strong> {customer.email || '-'}</div>
-          <div><strong>GSTIN:</strong> {customer.gstin || '-'}</div>
-          <div><strong>Contact Person:</strong> {customer.contactPerson || '-'}</div>
-          <div><strong>Created Date:</strong> {formatDate(customer.createdAt)}</div>
-          <div style={{ gridColumn: '1 / -1' }}><strong>Address:</strong> {customer.address || '-'}</div>
-          <div><strong>Agreement No:</strong> {customer.agreement?.number || '-'}</div>
-          <div><strong>Agreement Period (rental contract validity):</strong> {formatDate(customer.agreement?.startDate)} - {formatDate(customer.agreement?.endDate)}</div>
-          <div style={{ gridColumn: '1 / -1' }}><strong>Notes:</strong> {customer.notes || '-'}</div>
+          <div><strong>{t('customers.profile.phone')}</strong> {customer.phone}</div>
+          <div><strong>{t('customers.profile.email')}</strong> {customer.email || '-'}</div>
+          <div><strong>{t('customers.profile.gstin')}</strong> {customer.gstin || '-'}</div>
+          <div><strong>{t('customers.profile.contactPerson')}</strong> {customer.contactPerson || '-'}</div>
+          <div><strong>{t('customers.form.salesAgent')}</strong> {customer.salesAgent?.name || '-'}</div>
+          <div><strong>{t('customers.profile.createdDate')}</strong> {formatDate(customer.createdAt)}</div>
+          <div style={{ gridColumn: '1 / -1' }}><strong>{t('customers.profile.address')}</strong> {customer.address || '-'}</div>
+          <div><strong>{t('customers.profile.agreementNo')}</strong> {customer.agreement?.number || '-'}</div>
+          <div><strong>{t('customers.profile.agreementPeriod')}</strong> {formatDate(customer.agreement?.startDate)} - {formatDate(customer.agreement?.endDate)}</div>
+          <div style={{ gridColumn: '1 / -1' }}><strong>{t('customers.profile.notes')}</strong> {customer.notes || '-'}</div>
         </div>
       )}
 
       {tab === 'Inventory' && (
         <table className="data-table">
-          <thead><tr><th>Item ID</th><th>Name</th><th>Status</th><th>Purchase Cost</th><th>Est. Resale</th></tr></thead>
+          <thead><tr><th>{t('customers.profile.colItemId')}</th><th>{t('customers.profile.colItemName')}</th><th>{t('common.status')}</th><th>{t('customers.profile.colPurchaseCost')}</th><th>{t('customers.profile.colEstResale')}</th></tr></thead>
           <tbody>
             {items.map((i) => (
               <tr key={i._id}>
@@ -88,14 +110,14 @@ export default function CustomerProfile() {
                 <td>{formatCurrency(i.estimatedResaleValue)}</td>
               </tr>
             ))}
-            {items.length === 0 && <tr><td colSpan={5}>No inventory linked to this customer yet.</td></tr>}
+            {items.length === 0 && <tr><td colSpan={5}>{t('customers.profile.inventoryEmpty')}</td></tr>}
           </tbody>
         </table>
       )}
 
       {tab === 'Expenses' && (
         <table className="data-table">
-          <thead><tr><th>Date</th><th>Item</th><th>Category</th><th>Amount</th><th>Payment Status</th></tr></thead>
+          <thead><tr><th>{t('customers.profile.colDate')}</th><th>{t('customers.profile.colItem')}</th><th>{t('customers.profile.colCategory')}</th><th>{t('customers.profile.colAmount')}</th><th>{t('customers.profile.colPaymentStatus')}</th></tr></thead>
           <tbody>
             {expenses.map((e) => (
               <tr key={e._id}>
@@ -106,14 +128,14 @@ export default function CustomerProfile() {
                 <td><StatusBadge status={e.paymentStatus} /></td>
               </tr>
             ))}
-            {expenses.length === 0 && <tr><td colSpan={5}>No expenses recorded.</td></tr>}
+            {expenses.length === 0 && <tr><td colSpan={5}>{t('customers.profile.expensesEmpty')}</td></tr>}
           </tbody>
         </table>
       )}
 
       {tab === 'Invoices' && (
         <table className="data-table">
-          <thead><tr><th>Invoice #</th><th>Date</th><th>Grand Total</th><th>Status</th></tr></thead>
+          <thead><tr><th>{t('customers.profile.colInvoiceNumber')}</th><th>{t('customers.profile.colDate')}</th><th>{t('customers.profile.colGrandTotal')}</th><th>{t('common.status')}</th></tr></thead>
           <tbody>
             {invoices.map((inv) => (
               <tr key={inv._id}>
@@ -123,14 +145,14 @@ export default function CustomerProfile() {
                 <td><StatusBadge status={inv.paymentStatus} /></td>
               </tr>
             ))}
-            {invoices.length === 0 && <tr><td colSpan={4}>No invoices yet.</td></tr>}
+            {invoices.length === 0 && <tr><td colSpan={4}>{t('customers.profile.invoicesEmpty')}</td></tr>}
           </tbody>
         </table>
       )}
 
       {tab === 'Settlements' && (
         <table className="data-table">
-          <thead><tr><th>Item</th><th>Sale Price</th><th>Commission</th><th>Owner Payable</th><th>Status</th></tr></thead>
+          <thead><tr><th>{t('customers.profile.colItem')}</th><th>{t('customers.profile.colSalePrice')}</th><th>{t('customers.profile.colCommission')}</th><th>{t('customers.profile.colOwnerPayable')}</th><th>{t('common.status')}</th></tr></thead>
           <tbody>
             {settlements.map((s) => (
               <tr key={s._id}>
@@ -141,9 +163,13 @@ export default function CustomerProfile() {
                 <td><StatusBadge status={s.status} /></td>
               </tr>
             ))}
-            {settlements.length === 0 && <tr><td colSpan={5}>No settlements yet.</td></tr>}
+            {settlements.length === 0 && <tr><td colSpan={5}>{t('customers.profile.settlementsEmpty')}</td></tr>}
           </tbody>
         </table>
+      )}
+
+      {tab === 'SpaceRent' && (
+        <OwnerRentTab ownerId={customer._id} owner={customer} onOwnerRefreshed={load} />
       )}
 
       {tab === 'Documents' && (
@@ -155,10 +181,10 @@ export default function CustomerProfile() {
                 <img src={href} alt={f.originalName} onError={(e) => (e.target.style.display = 'none')} />
               </a>
             ) : (
-              <div key={f._id} className="thumb">Unavailable file</div>
+              <div key={f._id} className="thumb">{t('customers.profile.unavailableFile')}</div>
             );
           })}
-          {customer.documents.length + customer.photos.length === 0 && <p>No documents uploaded.</p>}
+          {customer.documents.length + customer.photos.length === 0 && <p>{t('customers.profile.documentsEmpty')}</p>}
         </div>
       )}
     </div>

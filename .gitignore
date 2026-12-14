@@ -1,15 +1,39 @@
+# Dependencies
 node_modules/
+
+# Environment and Credentials
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+atlas-credentials*
+credentials.json
+secrets.json
+*.pem
+*.key
+
+# Build Files
 dist/
 build/
+coverage/
+
+# Logs
 *.log
 npm-debug.log*
-.DS_Store
-coverage/
+
+# Local Database and Backups
+*.sqlite
+*.sqlite3
+*.db
+*.sql
+backups/
+
+# Uploaded Files
+/uploads/
 backend/uploads/*
 !backend/uploads/.gitkeep
-*.pem
+
+# Editor and System Files
 .vscode/
 .idea/
+.DS_Store
+Thumbs.db

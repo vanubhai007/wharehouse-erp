@@ -4,8 +4,10 @@ import { warehouseApi } from '../../api/endpoints';
 import { apiErrorMessage } from '../../api/client';
 import { LoadingState, ErrorState, EmptyState } from '../../components/common/States';
 import { formatCurrency, formatDate } from '../../utils/format';
+import { useAuth } from '../../context/AuthContext';
 
 export default function RentalReport() {
+  const { t } = useAuth();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -24,23 +26,23 @@ export default function RentalReport() {
   return (
     <div className="page">
       <div className="page-header">
-        <h1>Warehouse Rental Report</h1>
-        <Link className="btn btn-secondary" to="/warehouse">Back to Map</Link>
+        <h1>{t('warehouse.rentalReport.pageTitle')}</h1>
+        <Link className="btn btn-secondary" to="/warehouse">{t('warehouse.rentalReport.backToMap')}</Link>
       </div>
       <div className="toolbar">
-        <label style={{ fontSize: 13, fontWeight: 600 }}>As of:</label>
+        <label style={{ fontSize: 13, fontWeight: 600 }}>{t('warehouse.rentalReport.asOf')}</label>
         <input type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} />
       </div>
 
       {loading ? <LoadingState /> : error ? <ErrorState message={error} onRetry={load} /> : !data || data.rows.length === 0 ? (
-        <EmptyState message="No items with storage history found." />
+        <EmptyState message={t('warehouse.rentalReport.noHistory')} />
       ) : (
         <>
           <div className="card" style={{ marginBottom: 16 }}>
-            <strong>Total Accumulated Rental (all items): {formatCurrency(data.totalRental)}</strong>
+            <strong>{t('warehouse.rentalReport.totalAccumulated', { amount: formatCurrency(data.totalRental) })}</strong>
           </div>
           <table className="data-table">
-            <thead><tr><th>Item ID</th><th>Item Name</th><th>Owner</th><th>Accumulated Rental</th></tr></thead>
+            <thead><tr><th>{t('warehouse.rentalReport.col.itemId')}</th><th>{t('warehouse.rentalReport.col.itemName')}</th><th>{t('warehouse.rentalReport.col.owner')}</th><th>{t('warehouse.rentalReport.col.accumulatedRental')}</th></tr></thead>
             <tbody>
               {data.rows.map((r) => (
                 <tr key={r.itemId}>
@@ -55,9 +57,7 @@ export default function RentalReport() {
         </>
       )}
       <p style={{ fontSize: 12, color: 'var(--color-text-muted)', marginTop: 12 }}>
-        Rent is pro-rated by day: a full calendar month of occupancy is charged at the location's monthly rate; a
-        partial month is charged proportionally to the number of days occupied in that calendar month. Dates shown are
-        inclusive of the start date and exclusive of the end date (or "{formatDate(asOf)}" for still-occupied items).
+        {t('warehouse.rentalReport.note', { date: formatDate(asOf) })}
       </p>
     </div>
   );

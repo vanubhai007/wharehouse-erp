@@ -9,7 +9,7 @@ import { formatCurrency, formatDateTime } from '../../utils/format';
 import { useAuth } from '../../context/AuthContext';
 
 export default function ApprovalList() {
-  const { user } = useAuth();
+  const { user, t } = useAuth();
   const [approvals, setApprovals] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -20,7 +20,7 @@ export default function ApprovalList() {
   const [saving, setSaving] = useState(false);
   const [decisionError, setDecisionError] = useState('');
 
-  const canDecide = ['Owner/Approver', 'Admin'].includes(user?.role);
+  const canDecide = ['Owner/Approver', 'Admin', 'Warehouse Manager'].includes(user?.role);
 
   function load() {
     setLoading(true);
@@ -33,6 +33,10 @@ export default function ApprovalList() {
   useEffect(load, [showAll]);
 
   async function handleDecide() {
+    if (decision === 'Rejected' && !remarks.trim()) {
+      setDecisionError(t('approvals.remarksRequired'));
+      return;
+    }
     setSaving(true);
     setDecisionError('');
     try {
@@ -50,25 +54,25 @@ export default function ApprovalList() {
   return (
     <div className="page">
       <div className="page-header">
-        <h1>Owner Approvals</h1>
+        <h1>{t('approvals.title')}</h1>
       </div>
       <div className="toolbar">
         <label>
-          <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> Show decided approvals too
+          <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> {t('approvals.showDecided')}
         </label>
       </div>
 
       {!canDecide && (
         <div className="card" style={{ marginBottom: 16, background: 'var(--color-warning-bg)' }}>
-          Your role ({user?.role}) can view approvals but only an Owner/Approver or Admin can record a decision.
+          {t('approvals.roleNotice', { role: user?.role })}
         </div>
       )}
 
       {loading ? <LoadingState /> : error ? <ErrorState message={error} onRetry={load} /> : approvals.length === 0 ? (
-        <EmptyState message="No approvals to show." />
+        <EmptyState message={t('approvals.empty')} />
       ) : (
         <table className="data-table">
-          <thead><tr><th>Proposal #</th><th>Item</th><th>Buyer</th><th>Price</th><th>Requested</th><th>Decision</th><th>Actions</th></tr></thead>
+          <thead><tr><th>{t('approvals.col.proposalNumber')}</th><th>{t('approvals.col.item')}</th><th>{t('approvals.col.buyer')}</th><th>{t('approvals.col.price')}</th><th>{t('approvals.col.requested')}</th><th>{t('approvals.col.decision')}</th><th>{t('common.actions')}</th></tr></thead>
           <tbody>
             {approvals.map((a) => (
               <tr key={a._id}>
@@ -81,7 +85,7 @@ export default function ApprovalList() {
                 <td>
                   {a.decision === 'Pending' && canDecide && (
                     <button className="btn btn-sm btn-primary" onClick={() => { setDecisionTarget(a); setDecision('Approved'); }}>
-                      Decide
+                      {t('approvals.decide')}
                     </button>
                   )}
                 </td>
@@ -92,23 +96,23 @@ export default function ApprovalList() {
       )}
 
       {decisionTarget && (
-        <Modal title={`Decide: ${decisionTarget.saleProposal?.proposalNumber}`} onClose={() => setDecisionTarget(null)}>
+        <Modal title={t('approvals.decideTitle', { proposalNumber: decisionTarget.saleProposal?.proposalNumber })} onClose={() => setDecisionTarget(null)}>
           {decisionError && <p className="form-error">{decisionError}</p>}
           <div className="form-field">
-            <label>Decision</label>
+            <label>{t('approvals.decisionLabel')}</label>
             <select value={decision} onChange={(e) => setDecision(e.target.value)}>
-              <option value="Approved">Approve</option>
-              <option value="Rejected">Reject</option>
+              <option value="Approved">{t('approvals.approve')}</option>
+              <option value="Rejected">{t('approvals.reject')}</option>
             </select>
           </div>
           <div className="form-field">
-            <label>Remarks</label>
-            <textarea rows={3} value={remarks} onChange={(e) => setRemarks(e.target.value)} />
+            <label>{t('approvals.remarks')} {decision === 'Rejected' && <span className="required">*</span>}</label>
+            <textarea rows={3} value={remarks} onChange={(e) => setRemarks(e.target.value)} required={decision === 'Rejected'} />
           </div>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-            <button className="btn btn-secondary" onClick={() => setDecisionTarget(null)}>Cancel</button>
+            <button className="btn btn-secondary" onClick={() => setDecisionTarget(null)}>{t('common.cancel')}</button>
             <button className={decision === 'Approved' ? 'btn btn-primary' : 'btn btn-danger'} onClick={handleDecide} disabled={saving}>
-              {saving ? 'Saving...' : `Confirm ${decision}`}
+              {saving ? t('common.saving') : (decision === 'Approved' ? t('approvals.confirmApproved') : t('approvals.confirmRejected'))}
             </button>
           </div>
         </Modal>

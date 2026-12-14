@@ -10,9 +10,13 @@ const router = express.Router();
 router.use(protect);
 
 const canManage = authorize(ROLES.ADMIN, ROLES.ACCOUNTS);
+// Voiding a payment is the single highest financial-risk action in this
+// system (Phase 12a) - deliberately Admin-only, narrower than canManage.
+const canVoid = authorize(ROLES.ADMIN);
 
 router.get('/', ctrl.listPayments);
 router.post('/', canManage, paymentValidator, validate, ctrl.createPayment);
+router.post('/:id/void', canVoid, ctrl.voidPayment);
 router.get('/:id/receipt', ctrl.downloadReceipt);
 router.post(
   '/:id/proof',
